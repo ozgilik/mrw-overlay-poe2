@@ -351,8 +351,8 @@ import (
 )
 
 func init() {
-	// GTK/GDK and the overlay's own Xlib connection are used from several
-	// threads; Xlib needs XInitThreads before any of them starts.
+	// Xlib and GDK are used from different threads; Xlib needs XInitThreads
+	// before the first display connection is opened.
 	C.mrw_init_threads()
 }
 

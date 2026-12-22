@@ -9,6 +9,14 @@ import (
 	"time"
 )
 
+// Keep the original standard-output/error files reachable for the life of
+// the process. Overwriting os.Stdout and os.Stderr in keepCrashLog drops the
+// last references to the original *os.File values, and Go's finalizer then
+// closes file descriptors 1 and 2. A later socket can take fd 2, and any C
+// library writing to stderr (or assuming fd 2 is stderr) corrupts it: an X11
+// connection that landed on fd 2 used to hang at its first round trip.
+var keepStandardFiles = []*os.File{os.Stdout, os.Stderr}
+
 // keepCrashLog sends everything that would otherwise vanish into
 // <data>\crash.log. The app has no console, so without this:
 //
