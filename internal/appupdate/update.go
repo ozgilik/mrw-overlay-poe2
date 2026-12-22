@@ -155,12 +155,22 @@ func (m *Manager) State() State {
 	return m.state
 }
 
-// CheckIfDue performs the automatic daily check. A cached result remains
-// visible between launches, so skipping the HTTP request does not hide a known
-// update from the panel.
+// checkIntervalFor is how often the automatic check talks to GitHub. The
+// Linux port checks hourly so a new release is picked up soon; Windows keeps
+// the daily check.
+func checkIntervalFor(goos string) time.Duration {
+	if goos == "linux" {
+		return time.Hour
+	}
+	return checkInterval
+}
+
+// CheckIfDue performs the automatic check when its interval has passed. A
+// cached result remains visible between launches, so skipping the HTTP
+// request does not hide a known update from the panel.
 func (m *Manager) CheckIfDue(ctx context.Context) (State, error) {
 	m.mu.Lock()
-	due := time.Since(m.cache.CheckedAt) >= checkInterval
+	due := time.Since(m.cache.CheckedAt) >= checkIntervalFor(runtime.GOOS)
 	m.mu.Unlock()
 	if !due {
 		return m.State(), nil
