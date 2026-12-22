@@ -140,6 +140,15 @@ func New(opts Options) *Manager {
 	return m
 }
 
+func githubToken() string {
+	for _, key := range []string{"GITHUB_TOKEN", "GH_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -188,6 +197,12 @@ func (m *Manager) Check(ctx context.Context) (State, error) {
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 		req.Header.Set("User-Agent", useragent.Value())
+		// Optional: an authenticated request has a higher rate limit. The
+		// app works without a token; a user who already has one exported in
+		// the environment gets the larger quota.
+		if token := githubToken(); token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 	}
 	if err != nil {
 		return m.fail(err)
