@@ -122,7 +122,7 @@ func (s *AppService) ShowCraft() {
 			bounds.Width = min(int(craftWidth*scale), bounds.Width)
 			bounds.Height = min(int(craftHeight*scale), bounds.Height)
 			s.craftWindow.SetBounds(bounds)
-			overlay.PlaceInGame(uintptr(s.craftWindow.NativeWindow()), false)
+			overlay.PlaceInGame(winHandle(s.craftWindow), false)
 		}
 	}
 	s.craftWindow.Show()
@@ -164,7 +164,7 @@ func (s *AppService) toggleCraftFromHotkey() {
 	if s.craftWindow == nil {
 		return
 	}
-	if s.craftWindow.IsVisible() && s.craftWindow.IsFocused() {
+	if s.craftWindow.IsVisible() && windowFocused(s.craftWindow) {
 		s.HideCraft()
 		return
 	}

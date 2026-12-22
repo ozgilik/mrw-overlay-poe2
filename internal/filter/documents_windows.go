@@ -11,3 +11,5 @@ func knownDocumentsDir() string {
 	}
 	return p
 }
+
+func extraDocumentsDirs() []string { return nil }

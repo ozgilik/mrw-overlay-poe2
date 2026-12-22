@@ -215,7 +215,7 @@ func (s *AppService) FinishLootBoxPlace(save bool) {
 		return
 	}
 	if save {
-		r, okWin := overlay.WindowRect(uintptr(w.NativeWindow()))
+		r, okWin := overlay.WindowRect(winHandle(w))
 		client, okGame := overlay.GameClient()
 		if okWin && okGame && client.Dx() > 0 && client.Dy() > 0 {
 			next := s.GetOverlaySettings()
@@ -264,7 +264,7 @@ func (s *AppService) boxesOutOfRead(r image.Rectangle) (back func()) {
 		if !w.IsVisible() {
 			continue
 		}
-		hwnd := uintptr(w.NativeWindow())
+		hwnd := winHandle(w)
 		if !over(hwnd) {
 			continue
 		}
@@ -283,7 +283,7 @@ func (s *AppService) boxesOutOfRead(r image.Rectangle) (back func()) {
 		if g == nil || !on {
 			continue
 		}
-		hwnd := uintptr(g.NativeWindow())
+		hwnd := winHandle(g)
 		if !over(hwnd) {
 			continue
 		}

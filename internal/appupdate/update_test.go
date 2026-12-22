@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestCheckAndVerifiedDownload(t *testing.T) {
 				TagName: "v1.8.0",
 				HTMLURL: "https://github.com/kadircelebi/mrw-overlay-poe2/releases/tag/v1.8.0",
 				Assets: []githubAsset{{
-					Name:               releaseAssetName,
+					Name:               releaseAssetNames(runtime.GOOS, "1.8.0")[0],
 					Size:               int64(len(payload)),
 					Digest:             "sha256:" + hex.EncodeToString(digest[:]),
 					BrowserDownloadURL: server.URL + "/asset",
@@ -83,7 +84,7 @@ func TestCheckAndVerifiedDownload(t *testing.T) {
 	if st.Status != "ready" || st.Progress != 100 {
 		t.Fatalf("unexpected download state: %+v", st)
 	}
-	downloaded, err := os.ReadFile(filepath.Join(dir, "updates", "v1.8.0", releaseAssetName))
+	downloaded, err := os.ReadFile(filepath.Join(dir, "updates", "v1.8.0", releaseAssetNames(runtime.GOOS, "1.8.0")[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestDownloadRejectsDigestMismatch(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(githubRelease{
 				TagName: "v2.0.0",
 				Assets: []githubAsset{{
-					Name:               releaseAssetName,
+					Name:               releaseAssetNames(runtime.GOOS, "2.0.0")[0],
 					Size:               int64(len(payload)),
 					Digest:             "sha256:" + strings.Repeat("0", 64),
 					BrowserDownloadURL: server.URL + "/asset",
@@ -127,7 +128,7 @@ func TestDownloadRejectsDigestMismatch(t *testing.T) {
 	if _, err := m.Download(context.Background()); err == nil {
 		t.Fatal("digest mismatch was accepted")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "updates", "v2.0.0", releaseAssetName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "updates", "v2.0.0", releaseAssetNames(runtime.GOOS, "2.0.0")[0])); !os.IsNotExist(err) {
 		t.Fatal("unverified update was kept")
 	}
 }
@@ -169,9 +170,44 @@ func TestWaitForCurrentProcessTimesOut(t *testing.T) {
 
 func TestFindReleaseAssetAcceptsLegacyVersionedName(t *testing.T) {
 	legacy := "poe2filtre-v1.8.0-windows-amd64.exe"
-	got := findReleaseAsset(githubRelease{Assets: []githubAsset{{Name: legacy}}}, "1.8.0")
+	got := findReleaseAssetFor("windows", githubRelease{Assets: []githubAsset{{Name: legacy}}}, "1.8.0")
 	if got.Name != legacy {
 		t.Fatalf("legacy release asset was not found: %+v", got)
+	}
+}
+
+func TestReleaseAssetPerPlatform(t *testing.T) {
+	release := githubRelease{Assets: []githubAsset{
+		{Name: releaseAssetName},
+		{Name: linuxAssetName},
+	}}
+	if got := findReleaseAssetFor("windows", release, "2.32.0"); got.Name != releaseAssetName {
+		t.Fatalf("windows asset = %q", got.Name)
+	}
+	if got := findReleaseAssetFor("linux", release, "2.32.0"); got.Name != linuxAssetName {
+		t.Fatalf("linux asset = %q", got.Name)
+	}
+	legacyLinux := "poe2filtre-v2.32.0-linux-amd64"
+	if got := findReleaseAssetFor("linux", githubRelease{Assets: []githubAsset{{Name: legacyLinux}}}, "2.32.0"); got.Name != legacyLinux {
+		t.Fatalf("legacy linux asset was not found: %+v", got)
+	}
+	if got := defaultAPIFor("linux"); got != linuxAPIURL {
+		t.Fatalf("linux API URL = %q", got)
+	}
+	if got := defaultAPIFor("windows"); got != defaultAPIURL {
+		t.Fatalf("windows API URL = %q", got)
+	}
+}
+
+func TestLinuxUpdateApply(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux updater test")
+	}
+	if !validUpdateTarget("/usr/local/bin/poe2filter", "/tmp/staged/poe2filter-linux-amd64") {
+		t.Fatal("a Unix binary path was rejected as update target")
+	}
+	if validUpdateTarget("/tmp/a", "/tmp/a") {
+		t.Fatal("the staged helper itself was accepted as target")
 	}
 }
 

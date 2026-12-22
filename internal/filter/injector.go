@@ -12,7 +12,7 @@ import (
 	"poe2filter/internal/prices"
 )
 
-// GetPoE2GameDir detects the Path of Exile 2 loot filter folder on Windows.
+// GetPoE2GameDir detects the Path of Exile 2 loot filter folder.
 func GetPoE2GameDir() string {
 	for _, docs := range documentsDirs() {
 		poe2Path := filepath.Join(docs, "My Games", "Path of Exile 2")
@@ -41,6 +41,9 @@ func documentsDirs() []string {
 		out = append(out, p)
 	}
 	add(knownDocumentsDir())
+	for _, p := range extraDocumentsDirs() {
+		add(p)
+	}
 	for _, env := range []string{"OneDrive", "OneDriveConsumer", "OneDriveCommercial"} {
 		if root := os.Getenv(env); root != "" {
 			add(filepath.Join(root, "Documents"))

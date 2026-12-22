@@ -194,7 +194,7 @@ func (s *AppService) ShowBuild() {
 			bounds := screen.WorkArea
 			bounds.Width = min(int(buildWidth*scale), bounds.Width)
 			s.buildWindow.SetBounds(bounds)
-			overlay.PlaceInGame(uintptr(s.buildWindow.NativeWindow()), false)
+			overlay.PlaceInGame(winHandle(s.buildWindow), false)
 		}
 	}
 	s.buildWindow.Show()
@@ -213,7 +213,7 @@ func (s *AppService) toggleBuildFromHotkey() {
 	if s.buildWindow == nil {
 		return
 	}
-	if s.buildWindow.IsVisible() && s.buildWindow.IsFocused() {
+	if s.buildWindow.IsVisible() && windowFocused(s.buildWindow) {
 		s.HideBuild()
 		return
 	}

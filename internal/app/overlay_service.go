@@ -708,7 +708,7 @@ func (s *AppService) showOverlaySnapshot(snap overlay.Snapshot) {
 	// The game keeps the keyboard: it then sees the Alt of the next shortcut,
 	// so that item too is copied under it. A click in the window gives the
 	// window the focus, and from then on it behaves like any other.
-	overlay.ShowQuietly(uintptr(s.overlayWindow.NativeWindow()))
+	overlay.ShowQuietly(winHandle(s.overlayWindow))
 	s.overlayWindow.Show()
 	go s.closeQuietOverlay(s.quietShown.Add(1))
 }
@@ -720,7 +720,7 @@ const quietEscape = "Escape"
 // Escape, or another program coming to the front. Escape is held as a
 // shortcut meanwhile, so it closes this window and not the game's panels.
 func (s *AppService) closeQuietOverlay(shown int64) {
-	hwnd := uintptr(s.overlayWindow.NativeWindow())
+	hwnd := winHandle(s.overlayWindow)
 	holdsEscape := s.app.GlobalShortcut.IsRegistered(quietEscape) ||
 		s.app.GlobalShortcut.Register(quietEscape, s.HideOverlay) == nil
 	held := overlay.MouseButtonDown()
@@ -772,7 +772,7 @@ func (s *AppService) positionOverlayWindow(window application.Window) {
 	}
 	// PlaceInGame centres it. Wails' own Center would also make the window
 	// the active one, hidden or not, and take the keyboard from the game.
-	overlay.PlaceInGame(uintptr(window.NativeWindow()), true)
+	overlay.PlaceInGame(winHandle(window), true)
 }
 
 // confineWindows keeps the overlay and market inside the game window while
@@ -782,7 +782,7 @@ func (s *AppService) confineWindows() {
 		application.InvokeSync(func() {
 			for _, w := range []application.Window{s.overlayWindow, s.marketWindow, s.craftWindow, s.expeditionWindow} {
 				if w != nil {
-					overlay.Confine(uintptr(w.NativeWindow()))
+					overlay.Confine(winHandle(w))
 				}
 			}
 		})
@@ -830,7 +830,7 @@ func (s *AppService) toggleMarketFromHotkey() {
 	if s.marketWindow == nil {
 		return
 	}
-	if s.marketWindow.IsVisible() && s.marketWindow.IsFocused() {
+	if s.marketWindow.IsVisible() && windowFocused(s.marketWindow) {
 		s.marketWindow.Hide()
 		return
 	}
@@ -855,7 +855,7 @@ func (s *AppService) showMarketWindow() {
 		bounds.Width = marketWidthFor(settings, area, screen.WorkArea.Width)
 		s.marketWindow.SetBounds(bounds)
 		s.setWindowZoom(s.marketWindow, marketScaleFor(settings, area))
-		overlay.PlaceInGame(uintptr(s.marketWindow.NativeWindow()), false)
+		overlay.PlaceInGame(winHandle(s.marketWindow), false)
 	} else {
 		s.marketWindow.Maximise()
 	}
@@ -1080,7 +1080,7 @@ func (s *AppService) applyOverlayScale() {
 	scale := overlayScaleFor(settings, area)
 	if s.overlayWindow != nil {
 		s.overlayWindow.SetSize(int(overlayWidth*scale), overlayWindowHeight(area, s.currentOverlayHeight(), scale))
-		overlay.PlaceInGame(uintptr(s.overlayWindow.NativeWindow()), false)
+		overlay.PlaceInGame(winHandle(s.overlayWindow), false)
 		s.setWindowZoom(s.overlayWindow, scale)
 	}
 	if s.marketWindow != nil {

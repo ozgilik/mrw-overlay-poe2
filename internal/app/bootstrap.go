@@ -570,7 +570,6 @@ func Run(opt Options) {
 			}
 		}
 	}
-	go svc.watchGameFocus()
 	if opt.GameDataDir == "" {
 		go svc.gamedata.Run(context.Background())
 	}

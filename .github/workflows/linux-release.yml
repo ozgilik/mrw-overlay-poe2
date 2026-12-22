@@ -1,0 +1,117 @@
+name: linux-release
+
+# Builds the Linux port for each upstream release and publishes it as a
+# release asset on this fork so the installed Linux app can auto-update.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build (defaults to the latest upstream release)"
+        required: false
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  linux-binary:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve upstream release tag
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh api repos/kadircelebi/mrw-overlay-poe2/releases/latest --jq .tag_name)
+          fi
+          case "$TAG" in v*) ;; *) echo "Tag must start with v: $TAG" >&2; exit 1;; esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "poe2filtre-linux-amd64"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge upstream release into the Linux port
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          REF=$(gh api "repos/kadircelebi/mrw-overlay-poe2/git/ref/tags/$TAG")
+          SHA=$(printf '%s' "$REF" | jq -r '.object.sha')
+          TYP=$(printf '%s' "$REF" | jq -r '.object.type')
+          if [ "$TYP" = "tag" ]; then
+            SHA=$(gh api "repos/kadircelebi/mrw-overlay-poe2/git/tags/$SHA" --jq '.object.sha')
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git merge-base --is-ancestor "$SHA" HEAD; then
+            git fetch https://github.com/kadircelebi/mrw-overlay-poe2.git "$SHA"
+            if ! git merge --no-edit FETCH_HEAD; then
+              echo "Upstream $TAG conflicts with the Linux port; resolve manually." >&2
+              git merge --abort || true
+              exit 1
+            fi
+            git push origin HEAD:main
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.ver.outputs.exists == 'false'
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.exists == 'false'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux build dependencies
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+
+      - name: Build frontend
+        if: steps.ver.outputs.exists == 'false'
+        run: npm ci && npm run build
+        working-directory: frontend
+
+      - name: Build Linux binary
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go build -tags gtk3 -trimpath \
+            -ldflags "-s -w -X main.version=${{ steps.ver.outputs.version }}" \
+            -o poe2filtre-linux-amd64 .
+
+      - name: Publish GitHub release
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          ASSET="poe2filtre-linux-amd64"
+          SHA=$(sha256sum "$ASSET" | cut -d' ' -f1)
+          NOTES=$(mktemp)
+          printf 'Linux build of MrW Overlay for POE 2 %s, ported from kadircelebi/mrw-overlay-poe2.\n\n## SHA-256\n\n```\n%s  %s\n```\n' "$TAG" "$SHA" "$ASSET" > "$NOTES"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" \
+              --title "MrW Overlay for POE 2 $TAG (Linux)" \
+              --target "$(git rev-parse HEAD)" \
+              --notes-file "$NOTES"
+          fi

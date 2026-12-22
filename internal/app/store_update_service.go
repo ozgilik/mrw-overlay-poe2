@@ -34,7 +34,7 @@ func (s *AppService) installStoreUpdate() error {
 	}
 	var window uintptr
 	if w := s.dialogOwner(); w != nil {
-		window = uintptr(w.NativeWindow())
+		window = winHandle(w)
 	}
 	return s.storeUpdate.Install(window)
 }

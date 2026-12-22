@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -27,7 +26,7 @@ func Apply(target, dataDir, outPath string, waitPID int) error {
 	if err != nil {
 		return err
 	}
-	if strings.EqualFold(target, staged) || !strings.EqualFold(filepath.Ext(target), ".exe") {
+	if !validUpdateTarget(target, staged) {
 		return errors.New("invalid application update target")
 	}
 

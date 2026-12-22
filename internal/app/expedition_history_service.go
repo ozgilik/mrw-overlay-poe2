@@ -205,7 +205,7 @@ func (s *AppService) syncExpeditionStrip() {
 // activate it, and raised again, a box updated every second would cover
 // the price check opened over it.
 func showOver(w application.Window, r image.Rectangle) {
-	hwnd := uintptr(w.NativeWindow())
+	hwnd := winHandle(w)
 	if w.IsVisible() {
 		overlay.MoveTo(hwnd, r)
 		return
@@ -221,7 +221,7 @@ func showOver(w application.Window, r image.Rectangle) {
 // to box, a window made not to take it. Any other window keeps the focus:
 // the price check opened by a hotkey closes when it loses it.
 func giveFocusBack(box application.Window) {
-	if overlay.ForegroundWindow() == uintptr(box.NativeWindow()) {
+	if overlay.ForegroundWindow() == winHandle(box) {
 		overlay.FocusGame()
 	}
 }
@@ -268,7 +268,7 @@ func (s *AppService) FinishExpeditionPlace(save bool) {
 		return
 	}
 	if save {
-		r, okWin := overlay.WindowRect(uintptr(w.NativeWindow()))
+		r, okWin := overlay.WindowRect(winHandle(w))
 		client, okGame := overlay.GameClient()
 		if okWin && okGame && client.Dx() > 0 && client.Dy() > 0 {
 			next := s.GetOverlaySettings()

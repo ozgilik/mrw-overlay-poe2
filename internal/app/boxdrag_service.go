@@ -142,7 +142,7 @@ func (s *AppService) DragBox(box string) {
 	if w == nil || !placing && !w.IsVisible() {
 		return
 	}
-	hwnd := uintptr(w.NativeWindow())
+	hwnd := winHandle(w)
 	start, okWin := overlay.WindowRect(hwnd)
 	x, y, okCur := overlay.CursorPosition()
 	if !okWin || !okCur {
@@ -163,7 +163,7 @@ func (s *AppService) DragBox(box string) {
 // by as far as the pointer goes until no mouse button is down, then ends
 // the drag.
 func (s *AppService) followPointer(box string, w application.Window, placing bool, start image.Rectangle, from image.Point) {
-	hwnd := uintptr(w.NativeWindow())
+	hwnd := winHandle(w)
 	last := from
 	for {
 		down := overlay.MouseButtonDown()
@@ -196,7 +196,7 @@ func (s *AppService) placeBox(box string, w application.Window, placing bool, r 
 		r = r.Add(image.Pt(max(0, client.Min.X-r.Min.X), max(0, client.Min.Y-r.Min.Y)))
 		r = r.Sub(image.Pt(max(0, r.Max.X-client.Max.X), max(0, r.Max.Y-client.Max.Y)))
 	}
-	overlay.ShowOver(uintptr(w.NativeWindow()), r)
+	overlay.ShowOver(winHandle(w), r)
 	if !placing && ok {
 		s.placeGrip(box, client, r)
 	}
@@ -257,7 +257,7 @@ func (s *AppService) placeGrip(box string, client, r image.Rectangle) {
 	if screen := s.anchorScreen(); screen != nil && screen.ScaleFactor > 0 {
 		dpi = float64(screen.ScaleFactor)
 	}
-	hwnd := uintptr(g.NativeWindow())
+	hwnd := winHandle(g)
 	st := &s.boxDrag
 	st.mu.Lock()
 	if st.gripReady == nil {
@@ -298,7 +298,7 @@ func (s *AppService) putGripAway(box string) {
 	}
 	st.mu.Unlock()
 	if g != nil && on {
-		overlay.ShowOver(uintptr(g.NativeWindow()), gripAway)
+		overlay.ShowOver(winHandle(g), gripAway)
 	}
 }
 
@@ -312,7 +312,7 @@ func (s *AppService) syncGrip(box string) {
 	}
 	w, placing := s.boxWindow(box)
 	if w != nil && !placing && w.IsVisible() {
-		if r, ok := overlay.WindowRect(uintptr(w.NativeWindow())); ok {
+		if r, ok := overlay.WindowRect(winHandle(w)); ok {
 			if client, ok := overlay.GameClient(); ok {
 				s.placeGrip(box, client, r)
 				return

@@ -106,7 +106,7 @@ func (s *AppService) overGame(hwnd uintptr) bool {
 		wins = append(wins, g)
 	}
 	for _, w := range wins {
-		if w != nil && uintptr(w.NativeWindow()) == hwnd {
+		if w != nil && winHandle(w) == hwnd {
 			return true
 		}
 	}

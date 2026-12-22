@@ -398,7 +398,7 @@ func (s *AppService) FinishSpeedrunBoxPlace(save bool) {
 		return
 	}
 	if save {
-		r, okWin := overlay.WindowRect(uintptr(w.NativeWindow()))
+		r, okWin := overlay.WindowRect(winHandle(w))
 		client, okGame := overlay.GameClient()
 		if okWin && okGame && client.Dx() > 0 && client.Dy() > 0 {
 			next := s.GetOverlaySettings()

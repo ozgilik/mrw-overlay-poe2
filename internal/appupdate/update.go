@@ -22,12 +22,25 @@ import (
 )
 
 const (
-	defaultAPIURL    = "https://api.github.com/repos/kadircelebi/mrw-overlay-poe2/releases/latest"
+	defaultAPIURL = "https://api.github.com/repos/kadircelebi/mrw-overlay-poe2/releases/latest"
+	// The Linux port publishes its builds as releases on this fork; the
+	// release workflow there builds each upstream release with the Linux
+	// port applied.
+	linuxAPIURL      = "https://api.github.com/repos/ozgilik/mrw-overlay-poe2/releases/latest"
 	releaseAssetName = "poe2filtre-windows-amd64.exe"
+	linuxAssetName   = "poe2filtre-linux-amd64"
 	maxMetadata      = 1 << 20
 	maxAssetSize     = 200 << 20
 	checkInterval    = 24 * time.Hour
 )
+
+// defaultAPIFor returns the GitHub Releases endpoint for this platform.
+func defaultAPIFor(goos string) string {
+	if goos == "linux" {
+		return linuxAPIURL
+	}
+	return defaultAPIURL
+}
 
 // State is the application-update status exposed to the panel.
 type State struct {
@@ -99,7 +112,7 @@ type Manager struct {
 func New(opts Options) *Manager {
 	apiURL := opts.APIURL
 	if apiURL == "" {
-		apiURL = defaultAPIURL
+		apiURL = defaultAPIFor(runtime.GOOS)
 	}
 	client := opts.Client
 	if client == nil {
@@ -220,8 +233,9 @@ func (m *Manager) Check(ctx context.Context) (State, error) {
 	}
 	if compareVersions(latest, m.current) > 0 {
 		if asset.Name == "" {
+			names := releaseAssetNames(runtime.GOOS, latest)
 			m.mu.Unlock()
-			return m.fail(fmt.Errorf("release asset %q was not found", releaseAssetName))
+			return m.fail(fmt.Errorf("release asset %q was not found", names[0]))
 		}
 		if _, err := assetSHA256(asset); err != nil {
 			m.mu.Unlock()
@@ -440,7 +454,19 @@ func (m *Manager) loadCache() {
 // findReleaseAsset prefers the stable filename used by current releases. The
 // versioned form keeps cached metadata and transition releases compatible.
 func findReleaseAsset(release githubRelease, version string) githubAsset {
-	names := []string{releaseAssetName, "poe2filtre-v" + version + "-windows-amd64.exe"}
+	return findReleaseAssetFor(runtime.GOOS, release, version)
+}
+
+// releaseAssetNames lists the asset names accepted on goos, preferred first.
+func releaseAssetNames(goos, version string) []string {
+	if goos == "linux" {
+		return []string{linuxAssetName, "poe2filtre-v" + version + "-linux-amd64"}
+	}
+	return []string{releaseAssetName, "poe2filtre-v" + version + "-windows-amd64.exe"}
+}
+
+func findReleaseAssetFor(goos string, release githubRelease, version string) githubAsset {
+	names := releaseAssetNames(goos, version)
 	for _, name := range names {
 		for _, asset := range release.Assets {
 			if asset.Name == name {
@@ -522,7 +548,7 @@ func validDownloaded(path string, asset githubAsset) bool {
 }
 
 func canReplace(executable string) bool {
-	if runtime.GOOS != "windows" || executable == "" {
+	if (runtime.GOOS != "windows" && runtime.GOOS != "linux") || executable == "" {
 		return false
 	}
 	dir := filepath.Dir(executable)

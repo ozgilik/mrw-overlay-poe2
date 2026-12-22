@@ -6,8 +6,8 @@ import (
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -284,6 +284,8 @@ func (s *AppService) changed() {
 // ServiceStartup starts the engine once the application is running.
 func (s *AppService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.started.Do(func() {
+		go startLinuxWindows(s)
+		go s.watchGameFocus()
 		s.eng.Start()
 		s.applyOverlayScale()
 		go s.pump()
@@ -318,18 +320,66 @@ func (s *AppService) ServiceStartup(ctx context.Context, _ application.ServiceOp
 		if s.updater != nil {
 			var updateCtx context.Context
 			updateCtx, s.updateCancel = context.WithCancel(ctx)
-			go func() {
-				select {
-				case <-time.After(5 * time.Second):
-				case <-updateCtx.Done():
-					return
-				}
-				_, _ = s.updater.CheckIfDue(updateCtx)
-				s.notifyAvailableUpdate()
-			}()
+			go s.appUpdateLoop(updateCtx)
 		}
 	})
 	return nil
+}
+
+// appUpdateLoop checks GitHub Releases shortly after start and then hourly
+// (CheckIfDue keeps the network request to once a day). On Linux a found
+// update is downloaded, verified and installed automatically once the game
+// is not in the foreground; on Windows the panel keeps the manual buttons.
+func (s *AppService) appUpdateLoop(ctx context.Context) {
+	wait := 5 * time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = time.Hour
+		st, _ := s.updater.CheckIfDue(ctx)
+		s.notifyAvailableUpdate()
+		if runtime.GOOS != "linux" || !st.CanInstall {
+			continue
+		}
+		if st.Status == "available" {
+			log.Printf("app update: downloading %s", st.LatestVersion)
+			next, err := s.updater.Download(ctx)
+			if err != nil {
+				log.Printf("app update: download failed: %v", err)
+				continue
+			}
+			st = next
+		}
+		if st.Status == "ready" {
+			s.installAppUpdateInBackground(ctx, st.LatestVersion)
+			return
+		}
+	}
+}
+
+// installAppUpdateInBackground runs the verified updater and quits this
+// process so the new version takes over. Restarting during play would
+// interrupt the game, so it first waits until the game is not focused.
+func (s *AppService) installAppUpdateInBackground(ctx context.Context, version string) {
+	for overlay.IsGameWindow(overlay.ForegroundWindow()) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
+	log.Printf("app update: installing %s", version)
+	if err := s.updater.LaunchInstaller(); err != nil {
+		log.Printf("app update: %v", err)
+		return
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		s.app.Quit()
+	}()
 }
 
 // ServiceShutdown stops background work.
@@ -855,10 +905,11 @@ func (s *AppService) OpenAppUpdatePage() error {
 		return errors.New("application updater is not available")
 	}
 	url := s.updater.State().ReleaseURL
-	if !strings.HasPrefix(url, "https://github.com/kadircelebi/mrw-overlay-poe2/releases/") {
+	if !strings.HasPrefix(url, "https://github.com/kadircelebi/mrw-overlay-poe2/releases/") &&
+		!strings.HasPrefix(url, "https://github.com/ozgilik/mrw-overlay-poe2/releases/") {
 		return errors.New("invalid application update page")
 	}
-	return exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start()
+	return openURL(url)
 }
 
 // SearchItems finds uniques, currency and bases for the custom lists.
@@ -871,7 +922,7 @@ func (s *AppService) OpenGameFolder() error {
 	if s.meta.GameDir == "" {
 		return errors.New(i18n.T("err.gameDir"))
 	}
-	return exec.Command("explorer.exe", s.meta.GameDir).Start()
+	return openFolder(s.meta.GameDir)
 }
 
 // OpenDataFolder opens the app's data folder in Explorer.
@@ -879,7 +930,7 @@ func (s *AppService) OpenDataFolder() error {
 	if err := os.MkdirAll(s.meta.DataDir, 0o755); err != nil {
 		return err
 	}
-	return exec.Command("explorer.exe", s.meta.DataDir).Start()
+	return openFolder(s.meta.DataDir)
 }
 
 // HidePanel hides the tray panel.

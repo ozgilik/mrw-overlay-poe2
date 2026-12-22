@@ -4,6 +4,7 @@ import (
 	"embed"
 	"flag"
 	"os"
+	"runtime"
 
 	"poe2filter/internal/app"
 	"poe2filter/internal/pob"
@@ -16,6 +17,13 @@ var version = "2.32.0"
 var frontend embed.FS
 
 func main() {
+	if runtime.GOOS == "linux" {
+		// The overlay drives X11 directly (window placement, synthesized keys,
+		// cursor and clipboard): run under XWayland and let Wails pick its X11
+		// global-shortcut backend. WAYLAND_DISPLAY stays set for grim.
+		_ = os.Setenv("GDK_BACKEND", "x11")
+		_ = os.Setenv("XDG_SESSION_TYPE", "x11")
+	}
 	dataDir := flag.String("data", app.DefaultDataDir(), "settings and data folder")
 	outPath := flag.String("out", "", "write the filter here instead of the game folder (testing)")
 	headless := flag.Bool("headless", false, "update once without a window and exit")

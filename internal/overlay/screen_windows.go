@@ -44,7 +44,7 @@ func CaptureGameClient() (*image.RGBA, image.Rectangle, error) {
 	if !ok || area.width() <= 0 || area.height() <= 0 {
 		return nil, image.Rectangle{}, errors.New("game window has no area")
 	}
-	pixels, err := captureScreen(area)
+	pixels, err := captureScreen(image.Rect(int(area.Left), int(area.Top), int(area.Right), int(area.Bottom)))
 	if err != nil {
 		return nil, image.Rectangle{}, err
 	}
@@ -73,7 +73,7 @@ func CaptureScreenRect(r image.Rectangle) (*image.RGBA, error) {
 	if r.Empty() {
 		return nil, errors.New("empty area")
 	}
-	pixels, err := captureScreen(rect{Left: int32(r.Min.X), Top: int32(r.Min.Y), Right: int32(r.Max.X), Bottom: int32(r.Max.Y)})
+	pixels, err := captureScreen(r)
 	if err != nil {
 		return nil, err
 	}
