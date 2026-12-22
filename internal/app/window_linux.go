@@ -18,6 +18,10 @@ import (
 // dismiss it.
 const overlayKeepsOpenOnFocusChange = true
 
+// overlayTakesFocusOnOpen makes the price check come to the front with the
+// focus and the pointer on it, so Escape closes it.
+const overlayTakesFocusOnOpen = true
+
 // linuxWindow is one of the app's windows with the X11 WM_CLASS and title it
 // is registered under: Hyprland rules tell the many windows of this one
 // process apart by their class.
@@ -111,4 +115,25 @@ func windowFocused(w application.Window) bool {
 		return false
 	}
 	return overlay.ForegroundWindow() == winHandle(w)
+}
+
+// focusOverlayWindow brings the price check window to the front and puts the
+// pointer onto it, so Hyprland's focus-follows-mouse and the keyboard focus
+// both land on the overlay.
+func focusOverlayWindow(w application.Window) {
+	if w == nil {
+		return
+	}
+	hwnd := winHandle(w)
+	for i := 0; i < 10; i++ {
+		if r, ok := overlay.WindowRect(hwnd); ok && !r.Empty() && overlay.WindowVisible(hwnd) {
+			overlay.MoveCursor((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2)
+			if overlay.FocusWindow(hwnd) {
+				return
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	w.Focus()
 }

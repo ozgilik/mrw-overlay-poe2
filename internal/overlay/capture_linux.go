@@ -79,10 +79,12 @@ func CopyAdvancedItem() (release func(), err error) {
 	if CopyUnderAlt() {
 		return func() {}, nil
 	}
-	xFakeKeySymbol("Alt_L", false)
+	// The game needs Alt held as Ctrl+C goes out to copy the advanced text
+	// (modifier tiers and ranges). Lift our Alt again once the text arrived.
+	xFakeKeySymbol("Alt_L", true)
 	time.Sleep(altSettle)
 	pressCopy()
-	return func() { xFakeKeySymbol("Alt_L", true) }, nil
+	return func() { xFakeKeySymbol("Alt_L", false) }, nil
 }
 
 func pressCopy() {

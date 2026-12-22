@@ -463,7 +463,11 @@ func formatWait(sec int) string {
 
 func (s *AppService) HideOverlay() {
 	if s.overlayWindow != nil {
+		wasFront := overlayKeepsOpenOnFocusChange && overlay.ForegroundWindow() == winHandle(s.overlayWindow)
 		s.overlayWindow.Hide()
+		if wasFront {
+			overlay.FocusGame()
+		}
 	}
 }
 
@@ -705,11 +709,19 @@ func (s *AppService) showOverlaySnapshot(snap overlay.Snapshot) {
 		s.overlayWindow.Focus()
 		return
 	}
-	// The game keeps the keyboard: it then sees the Alt of the next shortcut,
-	// so that item too is copied under it. A click in the window gives the
-	// window the focus, and from then on it behaves like any other.
-	overlay.ShowQuietly(winHandle(s.overlayWindow))
-	s.overlayWindow.Show()
+	if overlayTakesFocusOnOpen {
+		// On Linux the price check takes the focus and the pointer as it opens:
+		// Hyprland follows the mouse, and Escape then reaches the overlay (the
+		// global Escape shortcut stays registered as well).
+		s.overlayWindow.Show()
+		focusOverlayWindow(s.overlayWindow)
+	} else {
+		// The game keeps the keyboard: it then sees the Alt of the next shortcut,
+		// so that item too is copied under it. A click in the window gives the
+		// window the focus, and from then on it behaves like any other.
+		overlay.ShowQuietly(winHandle(s.overlayWindow))
+		s.overlayWindow.Show()
+	}
 	go s.closeQuietOverlay(s.quietShown.Add(1))
 }
 

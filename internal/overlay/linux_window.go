@@ -360,6 +360,26 @@ func FocusGame() (switched, ok bool) {
 	return true, false
 }
 
+// FocusWindow gives keyboard focus to the X11 window hwnd.
+func FocusWindow(hwnd uintptr) bool {
+	xid := resolveXID(hwnd)
+	if xid == 0 {
+		return false
+	}
+	if ForegroundWindow() == xid {
+		return true
+	}
+	if hyprFocusXID(xid) && waitForeground(xid, 250*time.Millisecond) {
+		return true
+	}
+	xActivate(xid)
+	if waitForeground(xid, 250*time.Millisecond) {
+		return true
+	}
+	xSetFocus(xid)
+	return waitForeground(xid, 200*time.Millisecond)
+}
+
 func waitForeground(g uintptr, d time.Duration) bool {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
