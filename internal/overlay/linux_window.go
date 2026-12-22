@@ -165,14 +165,11 @@ func isGameXID(xid uintptr) bool {
 	return xid != 0 && xid != nativeWindowToken && isGamePID(xWindowPID(xid))
 }
 
-// gameWindow prefers the foreground game window and otherwise picks the
-// largest mapped visible one.
+// gameWindow returns the largest mapped window of the game process. The
+// client can open small helper windows with the same class (popups, IME);
+// preferring the foreground window could pick one of those and place or
+// capture relative to it instead of the game.
 func gameWindow() uintptr {
-	if fg := ForegroundWindow(); fg != 0 && fg != nativeWindowToken && isGameXID(fg) {
-		if _, _, w, h, mapped, ok := xGeometry(fg); ok && mapped && w > 0 && h > 0 {
-			return fg
-		}
-	}
 	var best uintptr
 	var bestArea int64
 	for _, w := range xWindowList() {
