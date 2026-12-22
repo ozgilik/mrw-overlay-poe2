@@ -12,6 +12,12 @@ import (
 	"poe2filter/internal/overlay"
 )
 
+// overlayKeepsOpenOnFocusChange keeps the price check on screen until the
+// player closes it (Escape, its close button or a new price check). Under
+// Hyprland clicking a modifier or switching to another window must not
+// dismiss it.
+const overlayKeepsOpenOnFocusChange = true
+
 // linuxWindow is one of the app's windows with the X11 WM_CLASS and title it
 // is registered under: Hyprland rules tell the many windows of this one
 // process apart by their class.

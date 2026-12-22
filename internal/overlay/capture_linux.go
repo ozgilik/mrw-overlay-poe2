@@ -37,32 +37,36 @@ const (
 // tooltip does not flicker. It reports whether the keys were sent: not once
 // that Alt is up.
 func CopyUnderAlt() bool {
-	if !AltDown() {
+	if !AltDown() || ctrlDown() || shiftDown() {
 		return false
 	}
 	time.Sleep(altJoin)
-	if !AltDown() {
+	if !AltDown() || ctrlDown() || shiftDown() {
 		return false
 	}
 	pressCopy()
 	return true
 }
 
-// CopyItem asks the game for the hovered item's plain text (Ctrl+C). With Alt
-// down the game copies no currency at all, so the shortcut's own Alt has to
-// be up first.
+// CopyItem asks the game for the hovered item's plain text (Ctrl+C). Any
+// modifier the shortcut is holding has to be up first: the X11 passive grab
+// belongs to the shortcut while its keys are down and would swallow the
+// synthetic Ctrl+C (so a Ctrl+D shortcut saw no item), and the game copies no
+// currency while Alt is down.
 func CopyItem() error {
-	if held := AltDown(); held || shiftDown() {
+	held := AltDown() || shiftDown() || ctrlDown()
+	if held {
 		deadline := time.Now().Add(altRelease)
-		for (AltDown() || shiftDown()) && time.Now().Before(deadline) {
+		for (AltDown() || shiftDown() || ctrlDown()) && time.Now().Before(deadline) {
 			time.Sleep(4 * time.Millisecond)
 		}
 		if AltDown() {
 			xFakeKeySymbol("Alt_L", false)
 		}
-		if held {
-			time.Sleep(altGone)
+		if ctrlDown() {
+			xFakeKeySymbol("Control_L", false)
 		}
+		time.Sleep(altGone)
 	}
 	pressCopy()
 	return nil

@@ -218,7 +218,7 @@ func Run(opt Options) {
 		Hidden:           true,
 		DisableResize:    true,
 		HideOnEscape:     true,
-		HideOnFocusLost:  !opt.Show, // -show (testing) keeps it up for screenshots
+		HideOnFocusLost:  !opt.Show && !overlayKeepsOpenOnFocusChange, // -show and Linux keep it up
 		BackgroundColour: svc.uiThemeBackground(),
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
 		URL:              "/?view=overlay",

@@ -723,27 +723,48 @@ func (s *AppService) closeQuietOverlay(shown int64) {
 	hwnd := winHandle(s.overlayWindow)
 	holdsEscape := s.app.GlobalShortcut.IsRegistered(quietEscape) ||
 		s.app.GlobalShortcut.Register(quietEscape, s.HideOverlay) == nil
-	held := overlay.MouseButtonDown()
-	for range time.Tick(10 * time.Millisecond) {
-		if s.quietShown.Load() != shown {
-			return // a newer one has taken over, Escape included
+	if overlayKeepsOpenOnFocusChange {
+		// The price check stays until the player closes it: clicking a
+		// modifier (which gives this window the focus) or switching to
+		// another window must not dismiss it. Escape stays held as a global
+		// shortcut for as long as it shows, so the game does not also act on
+		// it and Escape hides the price check even while another window has
+		// the focus.
+		for range time.Tick(10 * time.Millisecond) {
+			if s.quietShown.Load() != shown {
+				return // a newer one has taken over, Escape included
+			}
+			if !overlay.WindowVisible(hwnd) {
+				break
+			}
+			if !holdsEscape && overlay.EscapeDown() {
+				s.HideOverlay()
+				break
+			}
 		}
-		front := overlay.ForegroundWindow()
-		if !overlay.WindowVisible(hwnd) || front == hwnd {
-			break
-		}
-		down := overlay.MouseButtonDown()
-		clickedOutside := false
-		if down && !held {
-			x, y, ok := overlay.CursorPosition()
-			r, known := overlay.WindowRect(hwnd)
-			clickedOutside = ok && known && !image.Pt(x, y).In(r)
-		}
-		held = down
-		away := front != 0 && !overlay.IsGameWindow(front) && !s.overGame(front)
-		if clickedOutside || away || !holdsEscape && overlay.EscapeDown() {
-			s.HideOverlay()
-			break
+	} else {
+		held := overlay.MouseButtonDown()
+		for range time.Tick(10 * time.Millisecond) {
+			if s.quietShown.Load() != shown {
+				return // a newer one has taken over, Escape included
+			}
+			front := overlay.ForegroundWindow()
+			if !overlay.WindowVisible(hwnd) || front == hwnd {
+				break
+			}
+			down := overlay.MouseButtonDown()
+			clickedOutside := false
+			if down && !held {
+				x, y, ok := overlay.CursorPosition()
+				r, known := overlay.WindowRect(hwnd)
+				clickedOutside = ok && known && !image.Pt(x, y).In(r)
+			}
+			held = down
+			away := front != 0 && !overlay.IsGameWindow(front) && !s.overGame(front)
+			if clickedOutside || away || !holdsEscape && overlay.EscapeDown() {
+				s.HideOverlay()
+				break
+			}
 		}
 	}
 	if s.quietShown.CompareAndSwap(shown, shown+1) && s.app.GlobalShortcut.IsRegistered(quietEscape) {
@@ -807,6 +828,9 @@ func (s *AppService) watchGameFocus() {
 			continue
 		}
 		for _, w := range []application.Window{s.overlayWindow, s.marketWindow, s.craftWindow, s.expeditionWindow, s.earningsWindow} {
+			if w == s.overlayWindow && overlayKeepsOpenOnFocusChange {
+				continue // the price check stays until Escape or its close button
+			}
 			if w == s.earningsWindow && s.earningsPlacing.Load() {
 				continue // being dragged into place from the tracker
 			}
