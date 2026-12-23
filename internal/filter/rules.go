@@ -218,6 +218,8 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 	type cur struct {
 		name, cat string
 		ex        float64
+		// class: name is an item class, not a base type (see classOnlyItems).
+		class bool
 	}
 	// An exceptional price is per kind and minimum, and (for the shared scan
 	// servers' prices) per item level range: 79-81 and 82+ price apart.
@@ -230,6 +232,7 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 		group       ItemGroup
 		thresholdEx float64
 		currency    []string
+		classes     []string
 		uniques     []string
 		exceptional map[exGroup][]string
 		gems        []uncutGem
@@ -277,6 +280,19 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 			}
 			continue
 		}
+		// An item matched by its class has a price that is only its floor (a
+		// logbook's modifiers add to it): the price can make it valuable, and
+		// never hides it. Below every tier and the threshold it is left to
+		// the base filter.
+		if class, ok := itemClass(c.Name); ok {
+			switch tier := tierFor(c.ValueEx); {
+			case tier != nil:
+				tier.classes = append(tier.classes, class)
+			case !off && c.ValueEx >= thr:
+				valuableCur = append(valuableCur, cur{name: class, cat: c.Category, ex: c.ValueEx, class: true})
+			}
+			continue
+		}
 		name, ok := canon(c.Name)
 		if !ok {
 			continue
@@ -302,9 +318,9 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 		case name == "Divine Orb":
 			// It has its own rule below (the divine spotlight).
 		case !off && value >= thr:
-			valuableCur = append(valuableCur, cur{name, c.Category, c.ValueEx})
+			valuableCur = append(valuableCur, cur{name: name, cat: c.Category, ex: c.ValueEx})
 		default:
-			cheapCur = append(cheapCur, cur{name, c.Category, c.ValueEx})
+			cheapCur = append(cheapCur, cur{name: name, cat: c.Category, ex: c.ValueEx})
 		}
 	}
 
@@ -413,7 +429,7 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 	}
 	st.ValuableCurrency = len(valuableCur)
 	for _, t := range tiers {
-		st.ValuableCurrency += len(t.currency)
+		st.ValuableCurrency += len(t.currency) + len(t.classes)
 	}
 
 	// ---- header -----------------------------------------------------------
@@ -528,7 +544,7 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 	// Tiers are written from highest to lowest. The first matching block wins,
 	// so a 10-divine drop cannot be caught by a 1-divine tier below it.
 	for _, tier := range tiers {
-		if len(tier.currency)+len(tier.uniques)+len(tier.exceptional)+len(tier.gems) == 0 {
+		if len(tier.currency)+len(tier.classes)+len(tier.uniques)+len(tier.exceptional)+len(tier.gems) == 0 {
 			continue
 		}
 		b.section(fmt.Sprintf(i18n.T("filter.sec.valueTier"), strings.ToUpper(tier.group.Name),
@@ -536,8 +552,10 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 		pal, _ := cfg.Palette(tier.group.StyleKey(), ns)
 		tierStyle := styleMid.with(pal).withSound(cfg.Sound(tier.group.StyleKey())).withVolume(cfg.Volume(tier.group.StyleKey())).withFont(cfg.FontSize(tier.group.StyleKey()))
 		sort.Strings(tier.currency)
+		sort.Strings(tier.classes)
 		sort.Strings(tier.uniques)
 		b.rule("Show", nil, "BaseType", tier.currency, tierStyle)
+		b.rule("Show", nil, "Class", tier.classes, tierStyle)
 		b.rule("Show", []string{"Rarity Unique"}, "BaseType", tier.uniques, tierStyle)
 		sort.Slice(tier.gems, func(i, j int) bool {
 			a, c := tier.gems[i], tier.gems[j]
@@ -672,20 +690,29 @@ func GenerateDynamicFilterBlock(cfg Config, snap *prices.Snapshot, validBases ma
 		sort.Strings(cats)
 		for _, cat := range cats {
 			th := categoryTheme(cat)
-			var apex, high []string
+			var apex, high, apexClasses, highClasses []string
 			for _, c := range byCat[cat] {
-				if c.ex >= divEx {
+				switch {
+				case c.class && c.ex >= divEx:
+					apexClasses = append(apexClasses, c.name)
+				case c.class:
+					highClasses = append(highClasses, c.name)
+				case c.ex >= divEx:
 					apex = append(apex, c.name)
-				} else {
+				default:
 					high = append(high, c.name)
 				}
 			}
 			sort.Strings(apex)
 			sort.Strings(high)
+			sort.Strings(apexClasses)
+			sort.Strings(highClasses)
 			apexStyle, highStyle := currencyStyles(cat)
 			b.add("# --- " + th.Name + " ---")
 			b.rule("Show", nil, "BaseType", apex, apexStyle)
+			b.rule("Show", nil, "Class", apexClasses, apexStyle)
 			b.rule("Show", nil, "BaseType", high, highStyle)
+			b.rule("Show", nil, "Class", highClasses, highStyle)
 		}
 	}
 

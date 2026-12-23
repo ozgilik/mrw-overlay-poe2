@@ -76,13 +76,76 @@ func TestParseExperience(t *testing.T) {
 }
 
 func TestParseGold(t *testing.T) {
-	for text, want := range map[string]int64{"72.978.464": 72978464, "72978.464": 72978464, "1,250": 1250, "0": 0} {
-		if got, ok := ParseGold([]OcrLine{{Text: text, H: 20}}); !ok || got != want {
-			t.Errorf("%q: got %d %v, want %d", text, got, ok, want)
+	for text, want := range map[string]goldFigure{
+		"72.978.464":   {72978464, true},
+		"72978.464":    {72978464, false},
+		"72.978464":    {72978464, false},
+		"3 196 095":    {3196095, true},
+		"1,250":        {1250, true},
+		"0":            {0, true},
+		"Z, 1.250":     {1250, true},
+		"7,56,95,431":  {75695431, false},
+		"3.196.095 --": {3196095, true},
+	} {
+		if got, ok := parseGold([]OcrLine{{Text: text, H: 20}}); !ok || got != want {
+			t.Errorf("%q: got %+v %v, want %+v", text, got, ok, want)
 		}
 	}
-	if _, ok := ParseGold([]OcrLine{{Text: "Gold", H: 20}}); ok {
-		t.Error("a row without a number is no gold")
+	for _, text := range []string{"Gold", "Item Level: 82", "10 / 20", "3.1964095", "74.876.65"} {
+		if got, ok := parseGold([]OcrLine{{Text: text, H: 20}}); ok {
+			t.Errorf("%q: read as %+v", text, got)
+		}
+	}
+}
+
+func TestSettleGold(t *testing.T) {
+	whole := func(n int64) goldFigure { return goldFigure{n, true} }
+	loose := func(n int64) goldFigure { return goldFigure{n, false} }
+	cases := []struct {
+		name  string
+		reads []goldFigure
+		want  int64
+		ok    bool
+	}{
+		{"nothing read", nil, 0, false},
+		{"both whole", []goldFigure{whole(3196095), whole(3196095)}, 3196095, true},
+		{"one size read nothing", []goldFigure{whole(3196095)}, 3196095, true},
+		{"a separator lost at one size", []goldFigure{loose(75695431), whole(75695431)}, 75695431, true},
+		{"a separator read as a figure", []goldFigure{whole(3196095), loose(34196095)}, 3196095, true},
+		{"another figure at the other size", []goldFigure{loose(75695437), whole(75695431)}, 0, false},
+		{"cut short at one size", []goldFigure{whole(537800), whole(37800)}, 0, false},
+		{"lost at both sizes, the same", []goldFigure{loose(75539921), loose(75539921)}, 75539921, true},
+		{"lost at both sizes, not the same", []goldFigure{loose(75539921), loose(75539927)}, 0, false},
+		{"lost at the only size", []goldFigure{loose(75539921)}, 0, false},
+	}
+	for _, c := range cases {
+		if got, ok := settleGold(c.reads); ok != c.ok || got != c.want {
+			t.Errorf("%s: got %d %v, want %d %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestCoinsShow(t *testing.T) {
+	box := image.Rect(0, 0, 40, 40)
+	img := image.NewRGBA(image.Rect(0, 0, 100, 40))
+	fill := func(r image.Rectangle, v uint8) {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				o := img.PixOffset(x, y)
+				img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = v, v/2, 0, 255
+			}
+		}
+	}
+	fill(img.Bounds(), 15)
+	if coinsShow(img, box) {
+		t.Error("a dark part shows no coins")
+	}
+	fill(image.Rect(10, 10, 30, 30), 150)
+	if !coinsShow(img, box) {
+		t.Error("coins not seen")
+	}
+	if coinsShow(img, image.Rect(200, 0, 240, 40)) {
+		t.Error("nothing to see outside the picture")
 	}
 }
 

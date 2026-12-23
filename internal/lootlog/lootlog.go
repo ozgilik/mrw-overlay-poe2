@@ -80,10 +80,21 @@ type Run struct {
 	Unsure  int       `json:"unsure,omitempty"`
 	Doubts  []Doubt   `json:"doubts,omitempty"`
 	// Exp and Gold are the experience and gold after the run less before it,
-	// when both reads have them. A death's experience loss and gold spent
-	// between the reads count against them, so either may be negative.
+	// when both reads have them. A death's experience loss counts against it,
+	// so Exp may be negative; gold gone down was spent, and what the map
+	// brought is then not known.
 	Exp  *int64 `json:"exp,omitempty"`
 	Gold *int64 `json:"gold,omitempty"`
+}
+
+// read tells whether the run's gain is known.
+func (r Run) read() bool { return !r.Unread && !r.NoBase }
+
+// within tells whether a run left unread lies inside one of spans: the read
+// after a later map is taken against the one from before this one, so what
+// was brought from here is in that gain.
+func (r Run) within(spans []Run) bool {
+	return slices.ContainsFunc(spans, func(s Run) bool { return !s.From.After(r.From) && !s.To.Before(r.To) })
 }
 
 // Map is one map instance and its runs, newest last.
@@ -168,9 +179,35 @@ func (s *Store) load() *file {
 	if f.Leagues == nil {
 		f.Leagues = map[string]*league{}
 	}
+	for _, l := range f.Leagues {
+		if l != nil {
+			dropSpent(l.Maps)
+		}
+	}
 	f.Version = fileVersion
 	s.data = f
 	return f
+}
+
+// dropSpent takes out the runs' gold that went down, kept by an earlier
+// version, and adds up their maps' again.
+func dropSpent(maps []Map) {
+	for i := range maps {
+		m := &maps[i]
+		spent := false
+		for j := range m.Runs {
+			if g := m.Runs[j].Gold; g != nil && *g < 0 {
+				m.Runs[j].Gold, spent = nil, true
+			}
+		}
+		if !spent {
+			continue
+		}
+		m.Gold = nil
+		for _, r := range m.Runs {
+			m.Gold = addKnown(m.Gold, r.Gold)
+		}
+	}
 }
 
 func (s *Store) league(name string) *league {
@@ -347,6 +384,14 @@ func difference(before, after *int64) *int64 {
 	return &d
 }
 
+// earned is gold as a map's: nil when it went down.
+func earned(gold *int64) *int64 {
+	if gold != nil && *gold < 0 {
+		return nil
+	}
+	return gold
+}
+
 // addKnown adds a known b to a, either maybe unknown.
 func addKnown(a, b *int64) *int64 {
 	switch {
@@ -377,7 +422,7 @@ func (s *Store) closeRun(l *league, after *Scan, at time.Time, worth ...func(str
 		r.From = t.Base.At
 		r.Unsure = t.Base.Unsure + after.Unsure
 		r.Doubts = append(append([]Doubt(nil), t.Base.Doubts...), afterDoubts(after.Doubts)...)
-		r.Exp, r.Gold = difference(t.Base.Exp, after.Exp), difference(t.Base.Gold, after.Gold)
+		r.Exp, r.Gold = difference(t.Base.Exp, after.Exp), earned(difference(t.Base.Gold, after.Gold))
 		r.Items = Gain(t.Base.Items, after.Items)
 		for i := range r.Items {
 			if len(worth) > 0 && worth[0] != nil {
@@ -566,7 +611,10 @@ func (s *Store) save() error {
 
 // Total is a sum of maps.
 type Total struct {
-	Maps    int     `json:"maps"`
+	Maps int `json:"maps"`
+	// Read counts the maps ValueEx tells of: those between a read of the
+	// inventory before and one after. An average by map is over these.
+	Read    int     `json:"read,omitempty"`
 	ValueEx float64 `json:"valueEx"`
 	// Exp and Gold add up the maps that have them; ExpMaps and GoldMaps count
 	// those maps (for an average that leaves out the unread ones).
@@ -579,11 +627,22 @@ type Total struct {
 // Sum adds up the maps first entered at or after since (zero: all).
 func Sum(list []Map, since time.Time) Total {
 	var t Total
+	var spans []Run // the reads that may reach over a map left unread before
+	for _, m := range list {
+		for _, r := range m.Runs {
+			if r.read() && !r.Fresh {
+				spans = append(spans, r)
+			}
+		}
+	}
 	for _, m := range list {
 		if m.At.Before(since) {
 			continue
 		}
 		t.Maps++
+		if slices.ContainsFunc(m.Runs, func(r Run) bool { return r.read() || r.Unread && r.within(spans) }) {
+			t.Read++
+		}
 		t.ValueEx += m.ValueEx
 		if m.Exp != nil {
 			t.Exp += *m.Exp

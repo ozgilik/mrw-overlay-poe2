@@ -30,7 +30,9 @@ import (
 //     saw, since putting things in the stash only lowers the counts and a
 //     tooltip only hides cells.
 //
-// Gold (when on) is read with the inventory, every few seconds. Experience
+// Gold (when on) is read about once a second while the inventory is open at
+// home, with the pointer over it too: what is sold or paid between two maps
+// then belongs to neither. Experience
 // (when on) takes the pointer on the bar for a moment, so it is read only
 // when it can have moved: once back from each map, or when no read has it
 // yet, and not while a mouse button is down.
@@ -50,7 +52,7 @@ const (
 	// back its reads count towards what the map brought.
 	afterWindow = 15 * time.Second
 	// goldEvery is how often gold is read with the inventory open at home.
-	goldEvery = 2 * time.Second
+	goldEvery = time.Second
 	// expReadFor is how long the pointer stays on the experience bar at most,
 	// waiting for its tooltip and two reads of it; expMaxTries how many times
 	// it goes there between one map and the next.
@@ -142,7 +144,7 @@ func (s *AppService) autoScanTick() time.Duration {
 		wait = autoPollFast
 	}
 	s.invScan.mu.Lock()
-	busy := s.invScan.busy || len(s.invScan.icons) == 0
+	busy := s.invScan.busy || s.invScan.icons == nil
 	s.invScan.mu.Unlock()
 	if busy {
 		s.loadInvScanIcons()
@@ -160,8 +162,11 @@ func (s *AppService) autoScanTick() time.Duration {
 	cx, cy, _ := overlay.CursorPosition()
 	panelLeft := client.Min.X + int(guess.X-0.05*float64(client.Dy()))
 	overPanel := image.Pt(cx, cy).In(image.Rect(panelLeft, client.Min.Y, client.Max.X, client.Max.Y))
-	if overPanel && st.afterUntil.IsZero() && !waiting {
-		// Base reads keep to a panel without tooltips.
+	readExp, readGold := s.readoutsOn()
+	// Base reads keep to a panel without tooltips; the gold under it is read
+	// all the same.
+	goldOnly := overPanel && st.afterUntil.IsZero() && !waiting
+	if goldOnly && !(readGold && st.goldDue()) {
 		return wait
 	}
 	back := s.boxesOutOfRead(area)
@@ -182,6 +187,16 @@ func (s *AppService) autoScanTick() time.Duration {
 	if !st.settled(g) {
 		return wait
 	}
+	// The grid in screen pixels, for the gold box under it.
+	onScreen := g
+	onScreen.X += float64(area.Min.X)
+	onScreen.Y += float64(area.Min.Y)
+	league := s.overlayClient.League()
+	if goldOnly {
+		s.readHomeGold(onScreen, client.Dy())
+		s.keepReadout(league, readout{gold: st.gold})
+		return wait
+	}
 	cell := int(g.Cell + 0.5)
 	m := s.invScanMatcher(cell)
 	if m == nil {
@@ -194,17 +209,12 @@ func (s *AppService) autoScanTick() time.Duration {
 	s.priceInventory(&view, m.ReadGridCached(pic, g, &st.cache))
 	s.keepDoubtPictures(pic, g, view.Doubts)
 	items := readItems(&view)
-	readExp, readGold := s.readoutsOn()
-	// The grid in screen pixels, for the gold box under it.
-	onScreen := g
-	onScreen.X += float64(area.Min.X)
-	onScreen.Y += float64(area.Min.Y)
 
 	if waiting || !st.afterUntil.IsZero() {
 		// Back from a map: the most of each item seen in the first seconds.
 		if st.afterUntil.IsZero() {
 			st.after, st.afterUnsure, st.afterDoubts = map[string]int{}, -1, nil
-			st.afterRead = readout{}
+			st.afterRead, st.gold, st.goldAt = readout{}, nil, time.Time{}
 			st.afterUntil = time.Now().Add(afterWindow)
 			st.readingUntil.Store(st.afterUntil.UnixMilli())
 			go s.emitLootStatus()
@@ -215,9 +225,13 @@ func (s *AppService) autoScanTick() time.Duration {
 		if st.afterUnsure < 0 || view.Unsure < st.afterUnsure {
 			st.afterUnsure, st.afterDoubts = view.Unsure, view.Doubts
 		}
-		// The gold of the first read, before any of it is spent.
-		if readGold && st.afterRead.gold == nil {
-			st.afterRead.gold = s.readGoldBox(onScreen, client.Dy())
+		// The map's gold is the first read's, before any of it is spent; the
+		// latest is where the next map begins.
+		if readGold && st.goldDue() {
+			s.readHomeGold(onScreen, client.Dy())
+			if st.afterRead.gold == nil {
+				st.afterRead.gold = st.gold
+			}
 		}
 		if readExp && st.afterRead.exp == nil {
 			e := s.readExpBar(client)
@@ -227,12 +241,8 @@ func (s *AppService) autoScanTick() time.Duration {
 		return wait
 	}
 
-	league := s.overlayClient.League()
-	if readGold && time.Since(st.goldAt) >= goldEvery {
-		st.goldAt = time.Now()
-		if gold := s.readGoldBox(onScreen, client.Dy()); gold != nil {
-			st.gold = gold
-		}
+	if readGold && st.goldDue() {
+		s.readHomeGold(onScreen, client.Dy())
 	}
 	have := s.lootLog.State(league).Last != nil
 	if st.newBase(items, view.Unsure, overPanel, have) {
@@ -243,25 +253,46 @@ func (s *AppService) autoScanTick() time.Duration {
 	if readExp && have && s.lootLog.NeedExp(league) {
 		e = s.readExpBar(client)
 	}
-	if e.exp != nil || st.gold != nil {
-		if err := s.lootLog.SetReadout(league, e.exp, e.next, st.gold); err != nil {
-			log.Printf("loot log: %v", err)
-		}
-	}
+	e.gold = st.gold
+	s.keepReadout(league, e)
 	return wait
 }
 
-// readGoldBox reads the gold under grid g (screen pixels), from a game client
-// height pixels high.
-func (s *AppService) readGoldBox(g invscan.Grid, height int) *int64 {
+// keepReadout keeps experience and gold read at home for the next map to
+// begin from.
+func (s *AppService) keepReadout(league string, r readout) {
+	if r.exp == nil && r.gold == nil {
+		return
+	}
+	if err := s.lootLog.SetReadout(league, r.exp, r.next, r.gold); err != nil {
+		log.Printf("loot log: %v", err)
+	}
+}
+
+func (st *autoScanState) goldDue() bool { return time.Since(st.goldAt) >= goldEvery }
+
+// readHomeGold reads the gold under grid g (screen pixels), from a game
+// client height pixels high, and keeps it when two pictures say the same:
+// the panel may be on its way in or out in one of them.
+func (s *AppService) readHomeGold(g invscan.Grid, height int) {
+	st := &s.autoScan
+	st.goldAt = time.Now()
 	r := invscan.GoldRect(g)
 	back := s.boxesOutOfRead(r)
-	img, err := overlay.CaptureScreenRect(r)
-	back()
-	if err != nil {
-		return nil
+	defer back()
+	var seen *int64
+	for range 2 {
+		img, err := overlay.CaptureScreenRect(r)
+		if err != nil {
+			return
+		}
+		gold := goldOf(img, img.Bounds(), height)
+		if gold == nil || seen != nil && *seen != *gold {
+			return
+		}
+		seen = gold
 	}
-	return goldOf(img, img.Bounds(), height)
+	st.gold = seen
 }
 
 // readExpBar moves the pointer onto the experience bar until its tooltip
@@ -364,8 +395,12 @@ func (s *AppService) closeAfterLocked(now bool) {
 	st.after, st.afterUntil, st.afterDoubts, st.afterRead = nil, time.Time{}, nil, readout{}
 	st.readingUntil.Store(0)
 	st.last, st.kept = nil, items
-	st.gold = read.gold
-	if m := s.keepRead(items, unsure, doubts, read); m != nil {
+	if _, readGold := s.readoutsOn(); readGold && read.gold == nil {
+		log.Print("inventory scan: gold not read")
+	}
+	m := s.keepRead(items, unsure, doubts, read)
+	s.keepReadout(s.overlayClient.League(), readout{gold: st.gold})
+	if m != nil {
 		log.Printf("loot log: %s brought %.1f ex", m.Name, m.RunEx)
 	}
 }

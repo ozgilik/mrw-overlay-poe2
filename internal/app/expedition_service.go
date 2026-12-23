@@ -63,6 +63,8 @@ type ExpeditionPrice struct {
 // ends on the right (physical pixels of the game's client area) and the
 // Divine rate for the amounts. Message is "notFound" when no panel was read,
 // "error" when the screen could not be read. Seq changes with every read.
+// GameW and GameH are the size of the game's client area in physical pixels:
+// the game draws its panels to that size, and the labels are sized by it.
 //
 // The same read may find the Well of Souls window instead: Well are then its
 // tier labels, PanelRight where its options' panel ends, WellSpan set when a
@@ -82,6 +84,8 @@ type ExpeditionView struct {
 	// Ritual is set when the read found a Ritual's Favours window instead:
 	// the list of the favours looked at (see RitualView).
 	Ritual *RitualView `json:"ritual"`
+	GameW  float64     `json:"gameW"`
+	GameH  float64     `json:"gameH"`
 }
 
 type expeditionState struct {
@@ -91,6 +95,9 @@ type expeditionState struct {
 	// clears it at once; the window itself goes a moment later.
 	up    bool
 	timer *time.Timer
+	// press counts the presses that read: what an earlier one read is not
+	// shown once a later one is under way.
+	press int
 	// gems are poe2scout's uncut gem prices by name (the shared price list
 	// has none), fetched at gemsAt and reused a while.
 	gems   map[string]float64
@@ -126,9 +133,51 @@ func (s *AppService) expeditionShowing() bool {
 	return up && s.expeditionWindow != nil && s.expeditionWindow.IsVisible()
 }
 
+// expeditionPressReads tells whether a press while view is on screen reads
+// again rather than hides it. A stash is read again: another tab may be open,
+// or more of an item in it. So is a Ritual, for the next favour, and after a
+// notice there is nothing to hide.
+func expeditionPressReads(view ExpeditionView) bool {
+	return view.Ritual != nil || len(view.Stash) > 0 || view.Message != ""
+}
+
+// clickWatch notes whether pressed was true at some time from now until the
+// returned function is called, which tells. What is held down now counts only
+// once it was let go.
+func clickWatch(pressed func() bool) (seen func() bool) {
+	stop, done := make(chan struct{}), make(chan bool, 1)
+	held := pressed()
+	go func() {
+		tick := time.NewTicker(15 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				done <- pressed() && !held
+				return
+			case <-tick.C:
+				down := pressed()
+				if down && !held {
+					<-stop
+					done <- true
+					return
+				}
+				held = down
+			}
+		}
+	}()
+	return func() bool {
+		close(stop)
+		return <-done
+	}
+}
+
 // captureExpedition reads the Runeshape panel, or the Well of Souls window,
-// once and lays the prices or tiers over the game; pressed again while they
-// show, it hides them.
+// or the stash once and lays the prices or tiers over the game; pressed again
+// while they show, it hides them, or reads again (expeditionPressReads). The
+// last press counts: what an earlier one is still reading is dropped, and so
+// is a read during which the player clicked, since what it saw may be gone
+// (another stash tab).
 func (s *AppService) captureExpedition() {
 	s.overlayMu.RLock()
 	enabled := s.overlaySettings.Enabled
@@ -136,12 +185,36 @@ func (s *AppService) captureExpedition() {
 	if !enabled || s.expeditionWindow == nil {
 		return
 	}
-	// A Ritual's list stays up for the next favour: the press reads again.
-	if s.expeditionShowing() && !s.ritualShowing() {
-		s.hideExpedition()
+	if s.expeditionShowing() {
+		s.expedition.mu.Lock()
+		shown := s.expedition.view
+		s.expedition.mu.Unlock()
+		if !expeditionPressReads(shown) {
+			s.hideExpedition()
+			return
+		}
+		if shown.Ritual == nil {
+			// Labels left on the slots would be read as part of them.
+			s.hideExpedition()
+			time.Sleep(expeditionClearFor + invScanSettle)
+		}
+	}
+	s.expedition.mu.Lock()
+	s.expedition.press++
+	press := s.expedition.press
+	s.expedition.mu.Unlock()
+	last := func() bool {
+		s.expedition.mu.Lock()
+		defer s.expedition.mu.Unlock()
+		return s.expedition.press == press
+	}
+	clicked := clickWatch(overlay.ClickOrEscape)
+	view, client, gems := s.readExpedition(last)
+	// A Ritual's favour is in its list by now, whatever came after.
+	if gone := clicked(); (gone || !last()) && view.Ritual == nil {
 		return
 	}
-	view, client, gems := s.readExpedition()
+	view.GameW, view.GameH = float64(client.Dx()), float64(client.Dy())
 	var area overlay.Area
 	if path, _ := s.gameLog.Load().(string); path != "" {
 		area = overlay.LastMap(path)
@@ -162,7 +235,7 @@ func (s *AppService) captureExpedition() {
 	}
 	s.expedition.timer = time.AfterFunc(showFor, s.hideExpedition)
 	s.expedition.mu.Unlock()
-	s.app.Event.Emit("expedition-view", view)
+	tell("expedition-view", view, s.expeditionWindow)
 	if len(gems) > 0 {
 		go s.priceExpeditionGems(view.Seq, gems)
 	}
@@ -170,9 +243,17 @@ func (s *AppService) captureExpedition() {
 	if client.Empty() {
 		return
 	}
-	showOver(s.expeditionWindow, client)
-	giveFocusBack(s.expeditionWindow)
-	go s.hideExpeditionOnClick(view.Seq)
+	s.pages.with(s.expeditionWindow, func() {
+		s.expedition.mu.Lock()
+		current := s.expedition.up && s.expedition.view.Seq == view.Seq
+		s.expedition.mu.Unlock()
+		if !current {
+			return // hidden, or read again, while the window was being made
+		}
+		showOver(s.expeditionWindow, client)
+		giveFocusBack(s.expeditionWindow)
+		go s.hideExpeditionOnClick(view.Seq)
+	})
 }
 
 // hideExpeditionOnClick hides the labels of read seq at the next click or
@@ -226,7 +307,7 @@ func (s *AppService) hideExpedition() {
 	seq := s.expedition.view.Seq
 	s.expedition.mu.Unlock()
 	if s.app != nil {
-		s.app.Event.Emit("expedition-clear", seq)
+		tell("expedition-clear", seq, s.expeditionWindow)
 	}
 	time.AfterFunc(expeditionClearFor, func() {
 		s.expedition.mu.Lock()
@@ -242,7 +323,7 @@ func (s *AppService) hideExpedition() {
 // game's client area on the screen (empty when the game is not found). gems
 // are the uncut gem rows (row index to gem name) left to price once
 // poe2scout's prices arrive.
-func (s *AppService) readExpedition() (view ExpeditionView, client image.Rectangle, gems map[int]string) {
+func (s *AppService) readExpedition(last func() bool) (view ExpeditionView, client image.Rectangle, gems map[int]string) {
 	catalog, err := s.overlayCatalog.Load(context.Background())
 	if err != nil {
 		log.Printf("expedition: catalog: %v", err)
@@ -263,8 +344,23 @@ func (s *AppService) readExpedition() (view ExpeditionView, client image.Rectang
 		names = append(loc.NamesFor(names), names...)
 	}
 	restore := s.clearStash()
-	panels, client, err := overlay.ReadGamePanels(names, restore)
+	// Where the player may be at a stash, it is looked for before any text is
+	// read, which takes most of the time.
+	var stash ExpeditionView
+	var isStash, looked bool
+	first := func(shot *image.RGBA, height int) bool {
+		if !s.stashMayBeOpen() {
+			return false
+		}
+		looked = true
+		stash, isStash = s.stashView(shot, height)
+		return !last() || isStash && len(stash.Stash) >= stashLikely
+	}
+	panels, client, err := overlay.ReadGamePanels(names, restore, first)
 	restore()
+	if err == nil && (!last() || isStash && len(stash.Stash) >= stashLikely) {
+		return stash, client, nil
+	}
 	if err == nil && !panels.IsWell {
 		if favours, ok := s.ritualView(panels.Lines, client.Size()); ok {
 			return favours, client, nil
@@ -274,7 +370,10 @@ func (s *AppService) readExpedition() (view ExpeditionView, client image.Rectang
 		return s.wellView(panels.Well, loc), client, nil
 	}
 	if err == nil && len(panels.Runes) == 0 && panels.Shot != nil {
-		if stash, ok := s.stashView(panels.Shot, client.Dy()); ok {
+		if !looked {
+			stash, isStash = s.stashView(panels.Shot, client.Dy())
+		}
+		if isStash {
 			return stash, client, nil
 		}
 	}
@@ -393,7 +492,7 @@ func (s *AppService) priceExpeditionGems(seq int, gems map[int]string) {
 	up := s.expedition.up
 	s.expedition.mu.Unlock()
 	if up {
-		s.app.Event.Emit("expedition-view", view)
+		tell("expedition-view", view, s.expeditionWindow)
 	}
 }
 

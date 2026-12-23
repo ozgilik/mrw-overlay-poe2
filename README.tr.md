@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/logo.png" alt="MrW Overlay for POE 2" width="520"></p>
 
 <p align="center"><b>Günün fiyatlarını bilen bir loot filtresi ve normalde tek tek arayıp bulacağın bütün araçlar, tek uygulamada.</b><br>
-Fiyat sorgulama, trade, canlı arama, build kıyası, craft simülatörü, Expedition fiyatları, map kazancı takibi. Sen farmlarken tepside sessizce çalışır.</p>
+Fiyat sorgulama, trade, canlı arama, build kıyası, craft simülatörü, Expedition fiyatları, map kazancı takibi, oyuncuların farm'ları ve taşıyıcılar. Sen farmlarken tepside sessizce çalışır.</p>
 
 <p align="center">
   <a href="https://apps.microsoft.com/detail/9PM376D3LFBG?cid=github"><img src="https://get.microsoft.com/images/tr%20dark.svg" alt="Microsoft'tan edinin" height="48"></a>
@@ -24,7 +24,7 @@ Fiyat sorgulama, trade, canlı arama, build kıyası, craft simülatörü, Exped
 
 ## Neden MrW Overlay?
 
-- **Yedi araç yerine tek uygulama.** Loot filtresi, fiyat sorgulama, trade ve canlı arama, build kıyası, craft simülatörü, Expedition fiyatları, satış ve map kazancı takibi, oyun kısayolları. Bir sürü araç ve site arasında alt-tab yapmaya son.
+- **Yedi araç yerine tek uygulama.** Loot filtresi, fiyat sorgulama, trade ve canlı arama, build kıyası, craft simülatörü, Expedition fiyatları, satış ve map kazancı takibi, paylaşılan farm'lar ve taşıyıcılar, oyun kısayolları. Bir sürü araç ve site arasında alt-tab yapmaya son.
 - **Filtren piyasayla birlikte güncellenir.** Bir değer belirlersin, diyelim 50 ex. Üstündeki drop'lar parlar, ucuzlar gizlenir ya da soluklaşır. Fiyatlar değiştikçe filtre de değişir; lig ortasında listeleri elle düzeltmezsin.
 - **Oyunun hangi dildeyse o dilde.** English, Deutsch, Français, Español, Português, Русский, 日本語, 한국어, 繁體中文 ya da Türkçe: fiyat sorgusu, trade ve Expedition fiyatları eşyayı oyunun yazdığı gibi okur, o dilde gösterir, ilanları da o dilde getirir. Türkçe oyunda yeni: ilanları İngilizce gelir, oyunun henüz çevirmediği affix'ler İngilizce okunur. Oyunun sunduğu dillerin hepsi çalışıyor; yalnız Tayca desteklenmiyor.
 - **Çıktığı her platformda onaylı.** Microsoft Store, Chrome Web Store, Edge Add-ons ve Firefox Add-ons inceleyip onayladı.
@@ -63,14 +63,35 @@ Nasıl okuyacağını **Ayarlar → Takip ve map kazancı → Envanter taraması
 >
 > **Bilmekte fayda var:**
 > - Map'ten sonraki okumadan önce stash'e konan sayılmaz. Otomatik'te dönüşün ilk saniyelerinde alınan ya da takas edilen şeyler kazanca girer.
+> - Map başına kazanç, kazancı bilinen map'lerin ortalamasıdır. Okumadan geçtiğin map kaybolmaz: ondan elinde kalanlar sonraki okumaya girer ve iki map de sayılır. Sonrasında hiç okunmayan map'ler ortalamaya katılmaz.
 > - Bir hücre kesin okunamazsa (eksik bir rakam, bir gem seviyesi) kart ve Takip onu "2. satır, 7. sütun" gibi adıyla gösterir; o map'in değeri yanlış olabilir.
 > - Hideout süresine AFK süresi ve tek kalışta 10 dakikayı aşan kısım girmez; mola, saatlik kazancını bozmaz.
 > - Tooltip okumayı engellemesin diye Alt+I fare imlecini bir anlığına eşyaların üstünden çeker ve geri koyar. Asla tıklamaz.
-> - **XP ve gold** aynı ayarlarda iki ayrı anahtardır, sen açana kadar kapalı kalır. Gold envanterin altından okunur, bunun için imleç oynamaz. XP, XP çubuğunun tooltip'inden okunur; bu yüzden imleç bir anlığına aşağı, çubuğun üstüne iner ve geri döner: Alt+I'de hideout ya da kasabada her basışta, Otomatik'te tuşa basmadan, map'ten sonra envanter ilk açıldığında bir kez, fare tuşu basılıyken asla. Map'in değeri sonraki okuma eksi önceki okumadır; ölümde kaybedilen XP ve iki okuma arasında harcanan gold bundan düşer. Okumalardan biri eksikse o map "—" gösterir.
+> - **XP ve gold** aynı ayarlarda iki ayrı anahtardır, sen açana kadar kapalı kalır. Gold envanterin altından okunur, bunun için imleç oynamaz. XP, XP çubuğunun tooltip'inden okunur; bu yüzden imleç bir anlığına aşağı, çubuğun üstüne iner ve geri döner: Alt+I'de hideout ya da kasabada her basışta, Otomatik'te tuşa basmadan, map'ten sonra envanter ilk açıldığında bir kez, fare tuşu basılıyken asla. Map'in değeri sonraki okuma eksi map'ten önceki son okumadır; ölümde kaybedilen XP bundan düşer. Otomatik'te gold, hideout ya da kasabada envanter açıkken yeniden okunur; orada sattığın ya da harcadığın sonraki map'e yazılmaz, gold'un azaldığı map'te gold gösterilmez. Okumalardan biri eksikse o map "—" gösterir.
 
 <p align="center"><img src="docs/map-loot-tracker.png" alt="Takip penceresinde map kazancı" width="560"> <img src="docs/inventory-scan-settings.png" alt="Envanter taraması ayarları" width="300"></p>
 
 **Stash taraması, Alt+U.** Loot'unu envanterde değil stash'te sayıyorsan (örneğin party'de), aynı ayarlardan **Stash scan**'i aç. Alt+U açık olan stash tab'ını okur, içindeki currency'nin değerini ve bir tab'ın ikinci okumasından itibaren önceki okumadan beri neyin girip çıktığını bugünkü fiyatlarla gösterir. Tab, içinde neyin nerede durduğundan tanınır. Stash tuşa basılmadan asla okunmaz; Alt+U da envanteri hiç okumaz.
+
+### Oyuncuların farm'ları
+Nasıl farm yaptığını yaz ve Takip penceresinin **Farm'lar** sekmesinden paylaş: ad, etiketler, açıklama ve kullandığın tablet ile waystone'lar. Seçici yalnız o tablette ya da waystone'da çıkabilenleri, istediğin en düşük değerle ekletir; istersen oyunda üzerindeyken Ctrl+C yapıp oradan ekle. Kayıtlı pazar aramaların ve herkese açık filtre profilin de yanına eklenebilir.
+
+**Kanıt olarak bir oturum.** Map kazancını takip ediyorsan bir oturumunu ekle: farm'da map sayısı, süre, maliyet, map başına ve saatte ne getirdiği görünür. İsteğe bağlıdır; yalnız anlatarak da paylaşabilirsin.
+
+<p align="center"><img src="docs/farms.png" alt="Takip penceresinde oyuncuların farm'ları" width="480"> <img src="docs/farm.png" alt="Tabletleri, waystone'u ve kanıt oturumuyla bir farm" width="380"></p>
+
+Farm'ları ada, yazara, etikete ya da tablete göre ara. **Pazarda aç**, farm'daki bir tableti, waystone'u ya da aramayı kendi liginde senin araman yapar.
+
+> **Not:** oturum yazarın kendi kaydıdır, kimse denetlemez. Ortalamalar ancak kazancı bilinen en az on map varsa görünür; tek bir şanslı düşüş bir farm'ı iyi göstermez.
+
+### Taşıma
+Bir boss'u kestirmek ya da son ascendancy puanlarını almak mı istiyorsun? Takip penceresinin **Taşıma** sekmesi başkalarını taşıyan oyuncuları listeler: önce türü seç (Ascendancy, Boss Carry, Leveling, Leecher), sonra hizmeti; kimin şu an müsait olduğunu ve ne istediğini gör. **Direct Whisper** oyunda ona senin yerine tek satır yazar.
+
+**Sen de taşı:** karakterini, hizmetlerini ve karşılığını (Divine, Exalted ya da Chaos Orb, istersen yalnız bir vouch) yazdığın bir kart yap. Oynarken **Müsaitim**'i aç; oyun kapandıktan sonra kendiliğinden kapanır. Taşıdıkların sana yıldız verir. Dört ya da beş yıldız bir vouch'tur; vouch'lar kartına ad rengi, not, çerçeve ve unvan açar.
+
+<p align="center"><img src="docs/carries.png" alt="Hizmetleri, fiyatları ve yıldızlarıyla taşıyıcılar" width="640"></p>
+
+> **Not:** anlaşma ikinizin arasındadır; uygulama ne ödemeyi ne de taşımayı denetler. Taşımalar yalnız oyun içinde ödenir, gerçek para oyunun kurallarına aykırıdır. Taşıyıcı olmak ve yıldız vermek için önce PoE hesabını bağlaman gerekir.
 
 ### Fiyat sorgulama, Alt+E
 Oyunda eşyanın üstüne gel ve Alt+E'ye bas. Küçük bir pencere eşyayı okur, fiyatını belirleyen birkaç affix'i işaretler ve resmi trade sitesinde arar. Affix'leri, DPS'i ve özellikleri aramaya ekleyip çıkarabilir ya da Hızlı fiyat, Birebir ve Geniş (-%10) arasında geçebilirsin; her eşya türünün neyle başlayacağını Ayarlar → Fiyat sorgulama'dan seçersin. Skills panelindeki gem'leri ve Expedition ödüllerini doğrudan ekrandan da okuyabilir.
@@ -91,7 +112,7 @@ Oyunun üstünde açılan tam bir trade araması. Her arama ayrı bir sekmede a�
 <p align="center"><img src="docs/stash-regex.jpg" alt="Pazar penceresinden alınan regex stash aramasında: yalnız uyan waystone'lar parlak kalıyor" width="560"></p>
 
 ### Build kıyası, Alt+B
-Build'inin Path of Building kodunu bir kez yapıştır, poe.ninja'dan ya da Path of Building'den. Ondan sonra Alt+E kartında ve her trade ilanında **Build'e etkisi** düğmesi olur: eşyanın kendi slotunda neyi değiştireceğini gösterir; hasar ve EHP'den Life'a, dirençlere ve Path of Building'in hesapladığı her değere kadar. Rakamları [Path of Building Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'nin kendisi hesaplar, uygulamanın içinde penceresiz çalışır: kurulacak bir şey yok, kod hiçbir yere gitmez. Alt+B build'i açar: ana skill'i seç, eşyalarına ve değerlerine bak, yapıştırdığın herhangi bir eşyayı dene ve yeni düzene göre kıyaslamaya devam etmek için **Build'e tak**.
+Build'inin Path of Building kodunu bir kez yapıştır, poe.ninja'dan ya da Path of Building'den. Ondan sonra Alt+E kartında ve her trade ilanında **Build'e etkisi** düğmesi olur: eşyanın kendi slotunda neyi değiştireceğini gösterir; hasar ve EHP'den Life'a, dirençlere ve Path of Building'in hesapladığı her değere kadar. Rakamları [Path of Building Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'nin kendisi hesaplar, uygulamanın içinde penceresiz çalışır: kurulacak bir şey yok, kod hiçbir yere gitmez. Alt+B build'i açar; ekipmanın oyundaki gibi yerleşir, imleç eşyanın üstündeyken kartı görünür: ana skill'i seç, değerlerine bak, yapıştırdığın herhangi bir eşyayı dene ve yeni düzene göre kıyaslamaya devam etmek için **Build'e tak**.
 
 Kod yoksa hiçbir şey çalışmaz. Kod varsa Path of Building kullandığında başlar, beş dakika kullanılmazsa durur.
 
@@ -103,6 +124,16 @@ Kod yoksa hiçbir şey çalışmaz. Kod varsa Path of Building kullandığında 
 Oyunun kendi craft sistemi gibi çalışsın diye yapılmış bir craft simülatörü. Gerçek tabanlar, gerçek mod ağırlıkları ve tier'lar; orb'lar, omen'ler, essence'lar, Desecrate, Fracturing, catalyst'ler, Vaal ve Sanctify, jewel'lar, alloy'lar ve liquid'ler, bir de ligin Forgemark ve Bloodmark'ları: değişmesini istediğin modları işaretlersin, Reforging Bench'te Reforge ile Fractured modlara dönerler. Orb'u al, eşyaya tıkla, aynı oyundaki gibi. Tıklamadan önce her modun gelme ihtimalini görürsün. Craft'ın sana bugünkü fiyatlarla kaça patladığını hesaplar ve çıkan eşyanın fiyatına bakar. Oyunda bir eşyanın üstündeyken Alt+F'ye basarsan o eşya craft penceresinde açılır, sonraki adımını oradan planlarsın; başka bir yerde basarsan pencere bıraktığın gibi açılır.
 
 <p align="center"><img src="docs/craft.png" alt="Teorik Craft" width="900"></p>
+
+**Craft'ını adım adım paylaş.** Boş bir tabandan paylaşılabilir craft başlat; yalnız currency ile ilerler. Geri alma ve elle mod ekleme yoktur, yani paylaştığın şey o eşyanın gerçekten neye mal olduğudur. Craft'a bir ad ver, istediğin adıma not yaz ("+3 spell seviyesi gelene kadar devam") ve paylaş. Açan kişi adım adım gezer, her orb'dan sonraki eşyayı ve kendi uygulamasındaki güncel fiyatlarla maliyeti görür.
+
+<p align="center"><img src="docs/shared-craft.png" alt="Adım adım paylaşılan bir craft" width="800"></p>
+
+**Topluluk craftları** oyuncuların paylaştıklarını listeler. Eşya sınıfına, moda, ada ya da yazara göre ara, geri dönmek istediklerini kaydet ya da aynı tabandan kendin dene. Her craft'ta yapıldığı oyun sürümü yazar; eski bir yamadan kalan bunu belli eder.
+
+<p align="center"><img src="docs/community-crafts.png" alt="Topluluk craftları" width="800"></p>
+
+> **Not:** Paylaşılan craftları herkes okuyabilir. Kendininkini paylaşmak için önce PoE hesabını bağla; yazar olarak o görünür.
 
 ### Expedition fiyatları, Well of Souls tier'ları ve stash fiyatları, Alt+Q
 Runeshape Combinations panelini aç ve Alt+Q'ya bas. Her ödülün yanına, değer gruplarının renginde bir fiyat etiketi gelir. Bir tuşa basmak tek bir okuma demektir; Alt+Q ekranını sürekli izlemez.
@@ -129,7 +160,7 @@ Satıcının (Ange) yaptığı satışlar gün gün: bu oyun oturumu, bugün ve 
 <p align="center"><img src="docs/tracker.png" alt="Satış takibi" width="480"> <img src="docs/earnings.png" alt="Oyunun üstünde kazanç şeridi" width="400"></p>
 
 ### Campaign kutusu
-Oyunun üstünde küçük bir kutu, bulunduğun Campaign bölgesinde nelere dikkat edeceğini söyler: kaçırılmaması gereken kalıcı ödüller, isteğe bağlı duraklar, yol ipuçları ve sonraki adım. Oyunun log dosyasından seni kendiliğinden izler, map ve hideout'ta gizlenir. Dört Act ve Interlude'lar Takip penceresinin Campaign sekmesinde de okunabilir; kutu da oradan açılır. Notlar İngilizce ve Türkçedir.
+Oyunun üstünde küçük bir kutu, bulunduğun Campaign bölgesinde nelere dikkat edeceğini söyler: kaçırılmaması gereken kalıcı ödüller, isteğe bağlı duraklar, yol ipuçları ve sonraki adım. Oyunun log dosyasından seni kendiliğinden izler, map ve hideout'ta gizlenir. Altı Act'in hepsi Takip penceresinin Campaign sekmesinde de okunabilir; kutu da oradan açılır. Notlar İngilizce ve Türkçedir.
 
 <p align="center"><img src="docs/campaign-box-act3.png" alt="Oyunun üstünde Campaign kutusu, Act 3" width="400"> <img src="docs/campaign-box-act4.png" alt="Oyunun üstünde Campaign kutusu, Act 4" width="400"></p>
 
@@ -155,7 +186,7 @@ Uygulamanın görünümü de sana kalmış: MrW Default, Dark ya da Light'tan bi
 <p align="center"><img src="docs/themes.png" alt="Dark ve Light uygulama temaları" width="900"></p>
 
 ### Ve küçük ama işe yarayan şeyler
-- **Oyun kısayolları:** F5 /hideout, F6 /dnd, F7 sana son whisper atanı partiye çağırır, F8 hazır bir cevap yollar. Hepsi değiştirilebilir.
+- **Oyun kısayolları:** F5 /hideout, F6 /dnd, F7 sana son whisper atanı partiye çağırır, F8 hazır bir cevap yollar. Uygulamadaki her kısayol değiştirilebilir, yanlışlıkla bir şey açılmasın istersen kaldırılabilir.
 - **Uygulama dört dilde, oyun on dilde:** uygulamanın kendisi English, Türkçe, 繁體中文 ve Русский konuşur. Fiyat sorgusu, trade, Expedition ve Well of Souls etiketleri ise oyununun dilini izler: İngilizce, Almanca, Fransızca, İspanyolca, Portekizce, Rusça, Japonca, Korece, Geleneksel Çince ya da Türkçe. Loot filtresinin içindeki eşya adları İngilizce kalır, çünkü oyunun filtresi her dilde eşyaları İngilizce adlarıyla tanır.
 - **Eşik açık ya da kapalı:** değer eşiğini kapatırsan hiçbir eşya fiyatı yüzünden öne çıkarılmaz ya da gizlenmez. Fiyata göre yalnız kendi değer grupların çalışır, gerisine NeverSink karar verir.
 - **Dosya olarak profil:** profilini dışa aktarıp arkadaşına ver, ya da yalnız hazır filtre dosyasını paylaş.
@@ -164,14 +195,14 @@ Uygulamanın görünümü de sana kalmış: MrW Default, Dark ya da Light'tan bi
 
 Bir özellik, oyunda gerçekten çalışana ve kurallara uyana kadar yayınlanmaz.
 
-- **Bellek okuma yok, otomatik tuş basma yok.** Uygulama oyunun belleğine dokunmaz, senin yerine tuşa basmaz, tıklamaz. Bir kısayol bir işlem demektir. Hareket ettirdiği tek şey bir anlığına fare imlecidir: Alt+I envanteri okurken, Alt+Q ya da Alt+U stash'i okurken imleç stash'in üstündeyse ve Otomatik'te XP okumayı açtıysan her map'ten sonra bir kez.
+- **Bellek okuma yok, otomatik tuş basma yok.** Uygulama oyunun belleğine dokunmaz, senin yerine tuşa basmaz, tıklamaz. Bir kısayol ya da düğme bir işlem demektir. Hareket ettirdiği tek şey bir anlığına fare imlecidir: Alt+I envanteri okurken, Alt+Q ya da Alt+U stash'i okurken imleç stash'in üstündeyse ve Otomatik'te XP okumayı açtıysan her map'ten sonra bir kez.
 - **Trade sitesine nazik.** Her istek, trade sitesinin bildirdiği hız sınırlarına uyar. Exceptional tabanlar MrW Overlay'in kendi sunucularında taranır; senin trade kotan sana kalır.
 - **Ekran yalnız sen isteyince okunur.** Expedition, Well of Souls, stash fiyatları ve gem okuma, her tuşa basışta ekranı bir kez yakalar ve Windows'un kendi OCR'ıyla, oyununun dilinde, senin bilgisayarında okur. Envanter taraması sen Manuel ya da Otomatik seçene kadar kapalıdır. Hiçbir şey yüklenmez.
 - **Oturumun bilgisayarında kalır.** pathofexile.com hesabını bağlarsan oturum Windows DPAPI ile şifrelenir ve yalnız pathofexile.com'a gider.
 - **Zayıf veriyle drop gizlenmez.** Tek ilanı olan bir unique ya da birkaç ilanlı bir exceptional asla gizlenmez.
 - **Açıkta derlenir.** GitHub'daki her sürümün exe'si bu depodan [GitHub Actions](.github/workflows/release.yml) ile derlenir, hiçbir geliştiricinin bilgisayarında değil; indirdiğin şey burada okuyabildiğin koddur.
 - **Güvenli güncelleme.** GitHub sürümü her güncellemeyi SHA-256 ile doğrular, yeni sürüm açılmazsa eskisine döner. Store sürümünü Store günceller.
-- **Tepside hafif.** Boşta ölçüldü: tek CPU çekirdeğinin yaklaşık %0,2'si.
+- **Tepside hafif.** Boşta ölçüldü: tek CPU çekirdeğinin yaklaşık %0,2'si. Hiçbir pencere sen açmadan yüklenmez; **Light version** açıkken (Ayarlar → Genel) kapattığın pencere bir dakika sonra bellekten çıkar.
 - **Gerçek oyuncular sürekli test ediyor.** Belirli bir aktif oyuncu grubu uygulamayı her gün kullanıyor ve her yeni özelliği kendi map'lerinde deniyor.
 - **Otomatik testler.** Filtre kuralları, trade istemcisi, eşya okuyucu ve craft motoru 430'dan fazla otomatik testle sınanır; her sürüm bu testleri geçer.
 - **Kendi kendine güncel kalır.** Fiyatlar ve NeverSink filtresi uygulama güncellemesi beklemeden yenilenir. Uygulama güncellemeleri oyunun yamalarını takip eder.
@@ -203,7 +234,7 @@ Canlı arama, hideout'a gitme, satış takibi ve daha büyük aramalar için uyg
 
 **Filtre oyunda değişmiyor.** Uygulama filtreyi, oyun öndeyken bir sonraki yükleme ekranından sonra yeniden yükler. Hemen yüklemek istersen sohbete `/reloaditemfilter` yaz ya da Options → Item Filter → **Reload**. Oyunu yeniden başlatmaya gerek yok.
 
-**Ban yer miyim?** Uygulama oyun belleğini okumaz ve tıklamaz. Bir metin dosyası yazar, kısayola bastığında eşyayı oyunun kendi kopyalama komutuyla kopyalar, sohbete senin yazacağın gibi satırlar yazar (oyun komutların ve filtre güncellenince `/reloaditemfilter`), açtığın yerlerde ekranı okur ve herkese açık trade API'sini sınırları içinde kullanır.
+**Ban yer miyim?** Uygulama oyun belleğini okumaz ve tıklamaz. Bir metin dosyası yazar, kısayola bastığında eşyayı oyunun kendi kopyalama komutuyla kopyalar, sohbete senin yazacağın gibi satırlar yazar (oyun komutların, bastığın bir Direct Whisper ve filtre güncellenince `/reloaditemfilter`), açtığın yerlerde ekranı okur ve herkese açık trade API'sini sınırları içinde kullanır.
 
 **Çok fazla / çok az şey gizleniyor.** Önce değer eşiğini, sonra NeverSink sıkılığını ayarla. Sıkılık temeli belirler, eşik ise senin kurallarını.
 
@@ -229,17 +260,20 @@ Hata mı buldun, aklına bir fikir mi geldi? [Issue aç](../../issues/new/choose
 
 ## Gizlilik
 
-Uygulamada telemetri ya da analiz yok; oturum çerezini ve hesap adını asla MrW Overlay sunucularına göndermez.
+Uygulamada telemetri ya da analiz yok; oturum çerezini asla MrW Overlay sunucularına göndermez. Hesap adın oraya yalnız paylaştığın bir profilin, craftın ya da farm'ın yazarı olarak, taşıyıcı kartında ya da verdiğin yıldızla gider.
 
 Herkese açık veriyi okur: fiyatları MrW Overlay'in GitHub'daki ortak fiyat dosyasından, o dosya altı saatten eskiyse doğrudan [poe.ninja](https://poe.ninja/), [poe2scout](https://poe2scout.com/) ve GGG'nin herkese açık Currency Exchange özetlerinden (`web.poecdn.com`); ilanları resmi trade API'sinden (başka bir dilde oynuyorsan sitenin o dildeki sürümünden, ör. de.pathofexile.com), NeverSink'in filtresini GitHub'dan.
 
 - **Tarayıcı eklentisi:** bağlarsan oturumu ve hesap adını yalnız aynı bilgisayardaki uygulamaya verir. İkisi de Windows DPAPI ile saklanır. Oturum yalnız senin istediğin trade işlemleri için `www.pathofexile.com`'a gider. **Ayarlar → Hesap → Bağlantıyı kes** ikisini de siler.
 - **Satış takibi:** varsayılan olarak kapalıdır. Açınca uygulama bağlı oturumla kendi satıcı satışlarını `www.pathofexile.com`'dan okur ve yalnız senin bilgisayarında saklar. Takip penceresindeki **Saklanan satışları sil** onları siler.
 - **Herkese açık profiller:** isteğe bağlıdır. Yalnız yayınlarken ya da takip ederken MrW Overlay profil sunucusuyla (`profiles.mrwproject.com`) konuşulur. Yayınlarsan profilin filtre ayarları, adı, açıklaması ve etiketleri herkese açık olur; hesap adın da yazar olarak görünür. Lig, dil, dosya yolları, ses dosyaları, oturumun ve fiyat ayarların asla gönderilmez. Takip ettiğinde rastgele bir kurulum anahtarının özeti saklanır. Kötüye kullanımı sınırlamak için IP'nin kendisi değil, tuzlanmış özeti tutulur. Yayından kaldırınca profil ve takipçileri silinir.
+- **Paylaşılan craftlar:** isteğe bağlıdır, aynı sunucuyu kullanır. Topluluk craftlarını açınca aradığın şey ve oyun sürümün gönderilir. Paylaşırsan craftın tabanı, adımları ve taban maliyeti, oyun sürümü, yazdığın ad, açıklama ve notlar herkese açık olur; hesap adın da yazar olarak görünür. Bir craftı kaydetmek ya da bildirmek, aynı kurulum anahtarının özetini onunla birlikte saklar. **Paylaşımdan kaldır** craftı, kaydedilmeleri ve bildirimleriyle birlikte siler.
+- **Paylaşılan farm'lar:** isteğe bağlıdır, aynı sunucuyu kullanır. Farm'lar sekmesini açınca aradığın şey ve oyun sürümün gönderilir. Paylaşırsan eklediklerin herkese açık olur: ad, açıklama ve etiketler, tabletler, waystone'lar ve pazar aramaları (satıcı adları olmadan), filtre profili, eklediysen oturumun rakamları (ne zaman başladığı, map sayısı, süre, kazanç, maliyet, XP, gold ve en değerli düşenler), ligin, oyun sürümü ve yazar olarak hesap adın. Kaydetmek ve bildirmek craftlardaki gibidir; **Kaldır** farm'ı siler.
+- **Taşıma:** isteğe bağlıdır, aynı sunucuyu kullanır. Sekmeyi açınca ligin ve aradığın hizmetler gönderilir. Taşıyıcı kartı hesap adını, karakter adını, ligini, hizmetlerini, fiyatlarını ve kartın görünümünü herkese açık yapar. **Müsaitim** açıkken ve oyun çalışırken uygulama bunu birkaç dakikada bir bildirir. Direct Whisper senin oyununda yazılır; sunucu, yıldız verebilmen için kurulumunun o taşıyıcıya yazdığını yaklaşık 30 gün boyunca not eder. Yıldızlar hesap adınla saklanır; başkaları yalnız sayıyı ve ortalamayı görür. Kartı kaldırmak onu siler, yıldızlar taşıyıcının hesabında kalır.
 - **Envanter taraması:** varsayılan olarak kapalıdır. Açıksa uygulama oyun penceresinin envanter bölümünü yakalar (Manuel: her Alt+I'de; Otomatik: hideout ya da kasabada envanter açıkken saniyede bir kadar) ve bilgisayarında okur. Anahtarları açıksa envanterin altındaki gold'u ve XP çubuğunun tooltip'ini de aynı şekilde okur. Görüntüler saklanmaz; yalnız kesin okunamayan hücrelerin küçük görüntüleri okuma hatalarını bulmak için `%APPDATA%\PoE2Filtre\debug\invscan` altında tutulur (en yeni 60). Karşılaştırdığı eşya görselleri GGG'nin görsel sunucusundan (`web.poecdn.com`) bir kez indirilir. Map kazancı ve süreler bilgisayarında kalır.
 - **Stash taraması:** varsayılan olarak kapalıdır. Açıksa Alt+U oyun penceresinin stash bölümünü yakalar ve bilgisayarında okur. Görüntü saklanmaz. Her tab'dan okunanlar (eşya adları, adetleri ve nerede durdukları) bir sonraki okumayla karşılaştırmak için yalnız bilgisayarında, `%APPDATA%\PoE2Filtre\data\stash_scans.json` dosyasında tutulur. Alt+Q'nun stash fiyatları ekranın aynı bölümünü okur ve hiçbir şey saklamaz.
 - **Fiyat sorgulama:** varsayılan olarak kapalıdır. Kısayola bastığında uygulama eşyanın metnini oyunun kopyalama komutuyla alır ve resmi trade API'sine bir arama gönderir.
-- **Build kıyası:** bir Path of Building kodu yapıştırana kadar kapalıdır. Kod yalnız senin bilgisayarında durur (`%APPDATA%\PoE2Filtre\build.json`; build penceresindeki **Kaldır** onu siler). Path of Building uygulamanın parçası olarak, penceresiz, senin bilgisayarında çalışır ve ağa bağlanmaz.
+- **Build kıyası:** bir Path of Building kodu yapıştırana kadar kapalıdır. Kod yalnız senin bilgisayarında durur (`%APPDATA%\PoE2Filtre\build.json`; build penceresindeki **Kaldır** onu siler). Path of Building uygulamanın parçası olarak, penceresiz, senin bilgisayarında çalışır ve ağa bağlanmaz. Build penceresi eşyalarının resimlerini trade ilanlarından bulur: henüz resmi olmayan her eşya türü için resmî trade sitesinde bir arama yapılır; resimler GGG'nin görsel sunucusundan yüklenir.
 
 Gizlilik politikasının tamamı: [poe2.mrwproject.com](https://poe2.mrwproject.com/tr/).
 

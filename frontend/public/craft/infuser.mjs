@@ -24,6 +24,9 @@ export const infusers = {
   'vaal-catalysing-infuser': { name: 'Vaal Catalysing Infuser', short: 'Catalysing', icon: art('VaalCatalyst'),
     classes: ['Ring', 'Amulet'] },
 };
+// The plain currency that raises the quality of the classes an Infuser is for.
+const qualityOrbs = { 'vaal-armourers-infuser': "Armourer's Scrap", 'vaal-blacksmiths-infuser': "Blacksmith's Whetstone", 'vaal-arcanists-infuser': "Arcanist's Etcher" };
+export const qualityOrb = data => qualityOrbs[Object.keys(infusers).find(id => infusers[id].classes.includes(data.options?.ItemClassesCode))] || '';
 export const isInfuser = id => Object.hasOwn(infusers, id);
 export const infuserBeyond = 10;
 

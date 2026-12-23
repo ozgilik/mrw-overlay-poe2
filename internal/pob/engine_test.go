@@ -130,7 +130,17 @@ func TestEngine(t *testing.T) {
 	}
 	found := false
 	for _, g := range ev.Build.Gear {
-		found = found || strings.HasPrefix(g.Name, "Doom Song") // PoB names a rare "Doom Song, Galvanic Wand"
+		if !strings.HasPrefix(g.Name, "Doom Song") { // PoB names a rare "Doom Song, Galvanic Wand"
+			if (g.Item == nil) != (g.Name == "") {
+				t.Fatalf("slot %s: name %q, item %+v", g.Key, g.Name, g.Item)
+			}
+			continue
+		}
+		found = true
+		it := g.Item
+		if g.Key != "Weapon 1" || it == nil || it.Title != "Doom Song" || it.Base != "Galvanic Wand" || it.Type != "Wand" || it.Rarity != "RARE" || len(it.Lines) < 3 {
+			t.Fatalf("the wand's card: %s %+v", g.Key, it)
+		}
 	}
 	if !found || !ev.Edited || ev.Verify != nil {
 		t.Fatalf("edited build not kept: found %v edited %v verify %+v", found, ev.Edited, ev.Verify)

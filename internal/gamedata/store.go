@@ -23,6 +23,7 @@ import (
 
 	"poe2filter/internal/anoint"
 	"poe2filter/internal/campaign"
+	"poe2filter/internal/publiccarry"
 	"poe2filter/internal/useragent"
 )
 
@@ -269,6 +270,11 @@ func (s *Store) use(p *Pack) {
 		anoints = p.Anoints()
 	}
 	anoint.Use(anoints)
+	var carries *publiccarry.Services
+	if p != nil && p.CarryServices() != nil && p.CarryServices().Built.After(publiccarry.ServicesBuilt()) {
+		carries = p.CarryServices()
+	}
+	publiccarry.UseServices(carries)
 	s.mu.Lock()
 	s.pack, s.craftOn, s.guideOn = p, craftOn, guide != nil
 	s.gen++
@@ -407,6 +413,9 @@ func (s *Store) UseDir(dir string) error {
 	}
 	if g := p.Guide(); g != nil {
 		campaign.Use(g)
+	}
+	if t := p.CarryServices(); t != nil {
+		publiccarry.UseServices(t)
 	}
 	s.mu.Lock()
 	s.pack, s.craftOn, s.guideOn = p, p.HasCraft(), p.Guide() != nil

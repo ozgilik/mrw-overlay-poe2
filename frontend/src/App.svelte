@@ -6,6 +6,7 @@
   import type { State } from '../bindings/poe2filter/internal/engine/models'
   import Toggle from './lib/Toggle.svelte'
   import HotkeyInput from './lib/HotkeyInput.svelte'
+  import { keyName } from './lib/hotkey'
   import AccountLink from './lib/AccountLink.svelte'
   import PublicProfiles from './lib/PublicProfiles.svelte'
   import AccountBadge from './lib/AccountBadge.svelte'
@@ -26,6 +27,7 @@
   import type { StyleGroup, Theme } from '../bindings/poe2filter/internal/filter/models'
   import { clock, relative, until, money, strictnessNames } from './lib/format'
   import { t, setLang } from './lib/i18n.svelte'
+  import { keepPage } from './lib/pageKeep'
   import type { LanguageOption } from '../bindings/poe2filter/internal/app/models'
   import type { ProfileInfo } from '../bindings/poe2filter/internal/engine/models'
   import type { State as AppUpdateState } from '../bindings/poe2filter/internal/appupdate/models'
@@ -242,8 +244,15 @@
     const offAppUpdate = Events.On('app-update', (ev) => (appUpdate = ev.data))
     const offConfig = Events.On('config', (ev) => adoptConfig(ev.data as Config))
     const offProfiles = Events.On('profiles', (ev) => (profiles = (ev.data as ProfileInfo[]) ?? profiles))
+    let asked = false
+    if (win === 'settings') {
+      keepPage({ busy: () => dirty, save: () => ({ section, groupSel }) }).then((kept) => {
+        if (kept && !asked) ({ section, groupSel } = kept)
+      })
+    }
     const offSection = Events.On('settings-section', (ev) => {
       if (win !== 'settings') return
+      asked = true
       // The lists moved into My groups, at its top.
       if (ev.data === 'lists') {
         section = 'groups'
@@ -1420,7 +1429,7 @@
           </section>
         {/if}
         {#if overlaySettings && !overlaySettings.enabled && !overlaySettings.off_notice_hidden}
-          {@render offCard('overlayOff', t('overlayOff.body', overlaySettings.hotkey, overlaySettings.market_hotkey, overlaySettings.hide_hotkey), { enabled: true }, { off_notice_hidden: true })}
+          {@render offCard('overlayOff', t('overlayOff.body', keyName(overlaySettings.hotkey, ''), keyName(overlaySettings.market_hotkey, ''), keyName(overlaySettings.hide_hotkey, '')), { enabled: true }, { off_notice_hidden: true })}
         {/if}
         {#if overlaySettings && !overlaySettings.chat_enabled && !overlaySettings.chat_notice_hidden}
           {@render offCard('chatOff', t('chatOff.body', chatSample(overlaySettings)), { chat_enabled: true }, { chat_notice_hidden: true })}
@@ -1428,10 +1437,10 @@
 
         <section class="actions">
           <button onclick={() => AppService.ShowSettings('')}>{t('header.settings')}</button>
-          <button title={overlaySettings?.craft_hotkey || 'Alt+F'} onclick={() => AppService.ShowCraft()}>{t('craft.open')}</button>
+          <button title={overlaySettings?.craft_hotkey || undefined} onclick={() => AppService.ShowCraft()}>{t('craft.open')}</button>
           <button onclick={() => AppService.ShowTracker()}>{t('tracker.title')}</button>
           {#if overlaySettings?.enabled}
-            <button onclick={() => AppService.ShowMarket()}>{t('panel.market')} · {overlaySettings.market_hotkey}</button>
+            <button onclick={() => AppService.ShowMarket()}>{t('panel.market')}{overlaySettings.market_hotkey ? ` · ${overlaySettings.market_hotkey}` : ''}</button>
           {/if}
         </section>
 
@@ -1627,7 +1636,7 @@
                     <Toggle
                       checked={!cfg.hidden_off}
                       label={t('hidden.on')}
-                      hint={t('hidden.hint', overlaySettings?.hide_hotkey || 'Alt+H')}
+                      hint={t('hidden.hint', keyName(overlaySettings?.hide_hotkey, 'Alt+H'))}
                       onchange={(v) => {
                         cfg!.hidden_off = !v
                         queueSave()
@@ -1652,7 +1661,7 @@
                         >
                       </div>
                     {:else}
-                      <p class="desc hint">{t('hidden.empty', overlaySettings?.hide_hotkey || 'Alt+H')}</p>
+                      <p class="desc hint">{t('hidden.empty', keyName(overlaySettings?.hide_hotkey, 'Alt+H'))}</p>
                     {/each}
                   </section>
                 {:else if cfg.item_groups?.[groupSel]}
@@ -2294,6 +2303,9 @@
                     {#if startup && !startup.canChange}<p class="notice">{t('startup.' + startup.state)}</p>{/if}
                     <button class="ghost" onclick={() => AppService.OpenStartupSettings()}>{t('startup.settings')}</button>
                     {#if startupError}<p class="error">{startupError}</p>{/if}
+                    {#if overlaySettings}
+                      <Toggle bind:checked={overlaySettings.light_version} label={t('light.label')} hint={t('light.hint')} onchange={queueOverlaySave} />
+                    {/if}
                     <label class="field">
                       <span>{t('general.language')}</span>
                       <select bind:value={cfg.language} onchange={() => queueSave(false)}>

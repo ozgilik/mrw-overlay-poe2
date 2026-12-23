@@ -23,6 +23,7 @@ import (
 	"poe2filter/internal/gamedata"
 	"poe2filter/internal/i18n"
 	"poe2filter/internal/insights"
+	"poe2filter/internal/itemart"
 	"poe2filter/internal/lootlog"
 	"poe2filter/internal/overlay"
 	"poe2filter/internal/pob"
@@ -79,10 +80,12 @@ type AppService struct {
 	tray        *application.SystemTray
 	// panel is the tray window; file dialogs attach to it so the panel does not
 	// disappear behind them when it loses focus.
-	panel   application.Window
-	meta    Meta
-	signal  chan struct{}
-	started sync.Once
+	panel *page
+	// panelLeft is when the panel last lost the focus (Unix milliseconds).
+	panelLeft atomic.Int64
+	meta      Meta
+	signal    chan struct{}
+	started   sync.Once
 	// relabel rebuilds the tray menu after a language change; the menu is
 	// created once at start, so its labels do not follow i18n on their own.
 	relabel func()
@@ -125,16 +128,17 @@ type AppService struct {
 	explainMu    sync.Mutex
 	explainCache explainCache
 	// pageZoom is the CSS zoom each in-game window's page applies (setWindowZoom).
-	zoomMu         sync.Mutex
-	pageZoom       map[string]float64
-	overlayDraft   trade.EvaluateRequest
-	overlayWindow  application.Window
-	marketWindow   application.Window
-	craftWindow    application.Window
+	zoomMu       sync.Mutex
+	pageZoom     map[string]float64
+	overlayDraft trade.EvaluateRequest
+	// pages makes the windows below when they are first wanted.
+	pages          pages
+	overlayWindow  *page
+	marketWindow   *page
+	craftWindow    *page
 	marketSnapshot *overlay.Snapshot
-	settingsWindow application.Window
+	settingsWindow *page
 	overlayHotkey  string
-	confineOnce    sync.Once
 	rebindOverlay  func(old, next overlay.Settings) error
 	hotkeyCapture  bool
 	// Chat command shortcuts held while the game is the active window.
@@ -156,10 +160,12 @@ type AppService struct {
 
 	// profiles talks to the public profile server.
 	profiles *profileclient.Client
+	// carry is whether the player carries others now (carry_service.go).
+	carry carryState
 
 	// expeditionWindow lays price labels over the game beside Expedition's
 	// Runeshape Combinations panel (Alt+Q); expedition holds what it shows.
-	expeditionWindow application.Window
+	expeditionWindow *page
 	expedition       expeditionState
 	// ritual is the list of a Ritual's favours the same shortcut builds.
 	ritual ritualState
@@ -179,20 +185,20 @@ type AppService struct {
 
 	// The tracker window (kept open beside the game) and the earnings
 	// overlay; history is the trade history they show.
-	trackerWindow  application.Window
-	earningsWindow application.Window
+	trackerWindow  *page
+	earningsWindow *page
 	history        tradeHistoryState
 	expeditionLog  *expeditionhistory.Store
 	// earningsPlacing is set while the earnings overlay is being dragged.
 	earningsPlacing atomic.Bool
 	// expeditionStripWindow shows the Expedition reward chosen in the
 	// current map; expeditionPlacing is set while it is being dragged.
-	expeditionStripWindow application.Window
+	expeditionStripWindow *page
 	expeditionPlacing     atomic.Bool
 
 	// invScanWindow shows the inventory's currency worth over the game
 	// (the inventory scan's shortcut); invScan holds the icons and the card.
-	invScanWindow application.Window
+	invScanWindow *page
 	invScan       invScanState
 	lootLog       *lootlog.Store
 	stashLog      *stashlog.Store
@@ -201,30 +207,32 @@ type AppService struct {
 	farmFollow sync.Mutex
 	// lootBoxWindow shows the inventory scan's state over the game;
 	// lootPlacing is set while it is being dragged.
-	lootBoxWindow application.Window
+	lootBoxWindow *page
 	lootPlacing   atomic.Bool
 	// campaignBoxWindow says what to watch for in the campaign area
 	// campaignArea (the id the game logs); campaignPlacing is set while it
 	// is being dragged.
-	campaignBoxWindow application.Window
+	campaignBoxWindow *page
 	campaignArea      atomic.Value
 	campaignPlacing   atomic.Bool
 	// speedrun times each character's campaign from the game's log;
 	// speedrunBoxWindow shows the run's clock and splits over the game,
 	// speedrunPlacing is set while it is being dragged.
 	speedrun          *speedrun.Store
-	speedrunBoxWindow application.Window
+	speedrunBoxWindow *page
 	speedrunPlacing   atomic.Bool
 	// boxDrag follows a box being dragged (DragBox); grips are the boxes'
 	// handles, by box name.
 	boxDrag boxDragState
-	grips   map[string]application.Window
+	grips   map[string]*overlay.Grip
 	// autoScan is the automatic inventory scan's state (autoScanLoop).
 	autoScan autoScanState
 	// builds is the build comparison (Path of Building), buildWindow its
 	// window (Alt+B).
 	builds      *pob.Manager
-	buildWindow application.Window
+	itemArt     *itemart.Store
+	buildPics   buildPictures
+	buildWindow *page
 }
 
 func newAppService(meta Meta) *AppService {
@@ -254,6 +262,7 @@ func newAppService(meta Meta) *AppService {
 		stashLog:      stashlog.New(meta.DataDir),
 		speedrun:      speedrun.NewStore(meta.DataDir),
 	}
+	svc.itemArt = itemart.Open(filepath.Join(meta.DataDir, "data", "item_art.json"))
 	svc.builds = newBuildManager(meta.DataDir, func(name string, data any) {
 		if svc.app != nil {
 			svc.app.Event.Emit(name, data)
@@ -284,7 +293,6 @@ func (s *AppService) changed() {
 // ServiceStartup starts the engine once the application is running.
 func (s *AppService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.started.Do(func() {
-		go startLinuxWindows(s)
 		go s.watchGameFocus()
 		s.eng.Start()
 		s.applyOverlayScale()
@@ -314,6 +322,7 @@ func (s *AppService) ServiceStartup(ctx context.Context, _ application.ServiceOp
 		go s.tradeHistoryLoop()
 		go s.restoreLiveSearches(ctx)
 		go s.followLoop(ctx)
+		go s.carryLoop(ctx)
 		if s.storeUpdate != nil {
 			go s.storeUpdateLoop(ctx)
 		}
@@ -417,7 +426,7 @@ func (s *AppService) pump() {
 	for range s.signal {
 		time.Sleep(200 * time.Millisecond) // coalesce bursts
 		st := s.eng.State()
-		s.app.Event.Emit("state", st)
+		tell("state", st, s.panel, s.settingsWindow, s.craftWindow)
 
 		tip := "MrW Overlay for POE 2"
 		switch {
@@ -474,13 +483,15 @@ func (s *AppService) ShowSettings(section string) {
 	if s.settingsWindow == nil {
 		return
 	}
-	if section != "" {
-		s.settingsWindow.EmitEvent("settings-section", section)
-	}
-	s.HidePanel()
-	s.settingsWindow.Show()
-	s.settingsWindow.UnMinimise()
-	s.settingsWindow.Focus()
+	s.pages.with(s.settingsWindow, func() {
+		if section != "" {
+			s.settingsWindow.tell("settings-section", section)
+		}
+		s.HidePanel()
+		s.settingsWindow.Show()
+		s.settingsWindow.UnMinimise()
+		s.settingsWindow.Focus()
+	})
 }
 
 // applyLanguage switches the Go side (and the tray menu, which is built once)
@@ -741,10 +752,10 @@ func (s *AppService) saveToFile(name, filterName, pattern string, data []byte) (
 // one: the tray panel hides on focus loss and would take the result with it.
 func (s *AppService) dialogOwner() application.Window {
 	if s.settingsWindow != nil && s.settingsWindow.IsVisible() {
-		return s.settingsWindow
+		return s.settingsWindow.window()
 	}
-	if s.panel != nil {
-		return s.panel
+	if s.panel != nil && s.panel.IsVisible() {
+		return s.panel.window()
 	}
 	return nil
 }
@@ -935,44 +946,50 @@ func (s *AppService) OpenDataFolder() error {
 
 // HidePanel hides the tray panel.
 func (s *AppService) HidePanel() {
-	if s.tray != nil {
-		s.tray.HideWindow()
+	if s.panel != nil {
+		s.panel.Hide()
 	}
 }
 
-// The tray panel's size in window (DIP) pixels.
+// The tray panel's size in window (DIP) pixels, and its gap to the taskbar.
 const (
 	panelWidth  = 800
 	panelHeight = 640
+	panelGap    = 8
 )
-
-// fitPanel gives the panel its size again on the screen it is on. A hidden
-// window keeps the pixel size it was made with, so one made at 150% stayed
-// half again too large on a 100% screen, its page filling only part of it.
-func (s *AppService) fitPanel() {
-	if s.panel != nil {
-		s.panel.SetSize(panelWidth, panelHeight)
-	}
-}
 
 // showPanel opens the tray panel above the tray icon.
 func (s *AppService) showPanel() {
 	if s.tray == nil {
 		return
 	}
-	s.fitPanel()
-	s.tray.ShowWindow()
+	s.pages.with(s.panel, func() {
+		// Its size again, for the screen it is on: a hidden window keeps the
+		// pixel size it was made with, so one made at 150% stayed half again
+		// too large on a 100% screen, its page filling only part of it.
+		s.panel.SetSize(panelWidth, panelHeight)
+		if err := s.tray.PositionWindow(s.panel.window(), panelGap); err != nil {
+			log.Printf("tray panel: %v", err)
+		}
+		s.panel.Show()
+		s.panel.Focus()
+	})
 }
 
-// togglePanel is the tray icon's click.
+// panelClick is how soon after the panel lost the focus a click on the tray
+// icon is the one that took it.
+const panelClick = 300 * time.Millisecond
+
+// togglePanel is the tray icon's click. On an open panel the click first
+// takes the focus from it, which hides it: it then stays closed.
 func (s *AppService) togglePanel() {
-	if s.tray == nil {
-		return
+	switch {
+	case s.tray == nil:
+	case s.panel.IsVisible():
+		s.panel.Hide()
+	case time.Since(time.UnixMilli(s.panelLeft.Load())) > panelClick:
+		s.showPanel()
 	}
-	if s.panel != nil && !s.panel.IsVisible() {
-		s.fitPanel()
-	}
-	s.tray.ToggleWindow()
 }
 
 // Quit exits the application.

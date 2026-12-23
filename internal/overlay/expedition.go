@@ -203,6 +203,31 @@ func recountBoxes(row RuneRow, rows []RuneRow) [][4]int {
 	return [][4]int{box(0.3, 0.9, 0.4), box(1, 1.5, 1)}
 }
 
+// ownLines are the lines of a second read (see recountBoxes) that lie on row
+// i: the read's part of the capture starts top pixels down, and may reach over
+// the rows above and below, whose names are not this row's ("Uncut Support
+// Gem" read as the "Orb of Augmentation" over it). A line is the row's when
+// its middle is within the row's own height of the row's middle, and nearer
+// it than any other row's.
+func ownLines(lines []OcrLine, top float64, i int, rows []RuneRow) []OcrLine {
+	middle := func(r RuneRow) float64 { return r.Y + r.H/2 }
+	var out []OcrLine
+	for _, line := range lines {
+		at := top + line.Y + line.H/2
+		off := math.Abs(at - middle(rows[i]))
+		own := off <= max(rows[i].H, line.H)
+		for j, other := range rows {
+			if j != i && math.Abs(at-middle(other)) < off {
+				own = false
+			}
+		}
+		if own {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 // lowEnd is the lower quartile of the values (the smallest of three or
 // fewer).
 func lowEnd(values []float64, fallback float64) float64 {
@@ -217,12 +242,14 @@ func lowEnd(values []float64, fallback float64) float64 {
 // mergeRunePanels joins the rows of two reads of the same panel: the
 // recognizer now and then drops a row from one read that the other has. Rows
 // at the same height are one row, and the better read of it is kept: a named
-// reward over an unnamed one, a known count over an assumed one.
+// reward over an unnamed one, a known count over an assumed one. The smaller
+// of two boxes says how near "the same height" is: a box that came out too
+// tall must not take the row under it for itself.
 func mergeRunePanels(a, b []RuneRow) []RuneRow {
 	out := slices.Clone(a)
 	for _, row := range b {
 		same := slices.IndexFunc(out, func(o RuneRow) bool {
-			return math.Abs((o.Y+o.H/2)-(row.Y+row.H/2)) < max(o.H, row.H)*0.6
+			return math.Abs((o.Y+o.H/2)-(row.Y+row.H/2)) < min(o.H, row.H)*0.6
 		})
 		switch {
 		case same < 0:

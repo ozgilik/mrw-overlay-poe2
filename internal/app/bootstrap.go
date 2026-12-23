@@ -163,7 +163,9 @@ func Run(opt Options) {
 	app := application.New(application.Options{
 		Windows: application.WindowsOptions{
 			AdditionalBrowserArgs: browserArgs,
-			WndProcInterceptor:    logQuitMessages,
+			// With every window closed the app stays in the tray.
+			DisableQuitOnLastWindowClosed: true,
+			WndProcInterceptor:            logQuitMessages,
 		},
 		Name:         "MrW Overlay for POE 2",
 		Description:  i18n.T("app.description"),
@@ -187,28 +189,60 @@ func Run(opt Options) {
 		},
 	})
 
-	panel := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	// Every window below is made when it is first wanted, and may be taken
+	// out of memory again when it has been closed for a while (pages).
+	var brush uintptr // of the window made last (pages makes one at a time)
+	svc.pages.make = func(w application.Window) {
+		app.Window.Add(w)
+		w.Run()
+		registerLinuxWindow(w)
+		// A window is made again and again as the app runs, so nothing of
+		// it may stay behind (Theme in pages.add).
+		hwnd := uintptr(w.NativeWindow())
+		overlay.FreeWindowBrush(hwnd, brush)
+		brush = overlay.WindowBrush(hwnd)
+		overlay.FollowSystemTheme(hwnd)
+	}
+	svc.pages.unmake = func(w application.Window) {
+		closingWindows.Store(uintptr(w.NativeWindow()), true)
+		w.Close()
+	}
+	svc.pages.ask = func(name string) { app.Event.Emit("page-leave", name) }
+	svc.pages.background = svc.uiThemeBackground
+	svc.pages.light = func() bool { return svc.GetOverlaySettings().LightVersion }
+	svc.pages.onScreen = func(r application.Rect) bool {
+		for _, screen := range app.Screen.GetAll() {
+			a := screen.WorkArea
+			if min(r.X+r.Width, a.X+a.Width)-max(r.X, a.X) >= 100 && r.Y >= a.Y-10 && r.Y < a.Y+a.Height-40 {
+				return true // enough of its title bar to take hold of
+			}
+		}
+		return false
+	}
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		svc.pages.start()
+		go svc.pages.keepClean()
+	})
+
+	panel := svc.pages.add(application.WebviewWindowOptions{
 		Name:             "panel",
 		Title:            "MrW Overlay",
 		Width:            panelWidth,
 		Height:           panelHeight,
 		Frameless:        true,
 		AlwaysOnTop:      true,
-		Hidden:           !opt.Show,
+		Hidden:           true,
 		DisableResize:    true,
 		HideOnEscape:     true,
 		HideOnFocusLost:  !opt.Show,
 		BackgroundColour: svc.uiThemeBackground(),
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
-		URL:              "/",
-	})
-	// Closing the panel only hides it; the app keeps running in the tray.
-	panel.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		panel.Hide()
-		e.Cancel()
+		URL:              "/?view=panel",
+	}, stays, nil, func(w application.Window) {
+		w.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) { svc.panelLeft.Store(time.Now().UnixMilli()) })
 	})
 
-	overlayWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	overlayWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name:             "overlay",
 		Title:            "MrW Overlay",
 		Width:            520,
@@ -222,13 +256,9 @@ func Run(opt Options) {
 		BackgroundColour: svc.uiThemeBackground(),
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
 		URL:              "/?view=overlay",
-	})
-	overlayWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		overlayWindow.Hide()
-		e.Cancel()
-	})
+	}, overlayOnLeave(), nil)
 
-	marketWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	marketWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name:             "market",
 		Title:            "MrW Overlay · Market",
 		Width:            680,
@@ -242,29 +272,22 @@ func Run(opt Options) {
 		BackgroundColour: svc.uiThemeBackground(),
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true},
 		URL:              "/?view=market",
-	})
-	marketWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		marketWindow.Hide()
-		e.Cancel()
-	})
+	}, hides, nil)
+	marketWindow.sized = false // it gets its place at every opening
 
-	craftWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	craftWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "craft", Title: "MrW Overlay · Craft", Width: 1120, Height: 820,
 		MinWidth: 760, MinHeight: 560, Frameless: true, AlwaysOnTop: true,
 		Hidden: !opt.ShowCraft, HideOnEscape: true,
 		BackgroundColour: svc.uiThemeBackground(),
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true}, URL: "/?view=craft",
-	})
-	craftWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		craftWindow.Hide()
-		e.Cancel()
-	})
+	}, hides, nil)
 
 	// Expedition's price labels: a transparent window laid over the game that
 	// lets clicks through and never takes focus (WS_EX_NOACTIVATE on top of
 	// what Wails sets for a click-through window), so the game keeps the keys.
 	const expeditionExStyle = 0x08000000 | 0x00080000 | 0x00010000 | 0x80 | 0x20 | 0x8 // NOACTIVATE, LAYERED, CONTROLPARENT, TOOLWINDOW, TRANSPARENT, TOPMOST
-	expeditionWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	expeditionWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "expedition", Title: "MrW Overlay · Expedition", Width: 800, Height: 600,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -272,15 +295,11 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=expedition",
-	})
-	expeditionWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		expeditionWindow.Hide()
-		e.Cancel()
-	})
+	}, hides, nil)
 
 	// The earnings overlay: like the Expedition labels, a see-through window
 	// over the game that lets clicks through and never takes focus.
-	earningsWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	earningsWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "earnings", Title: "MrW Overlay · Earnings", Width: earningsWidth, Height: earningsHeight,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -288,14 +307,11 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=earnings",
-	})
-	earningsWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		earningsWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, nil)
+	earningsWindow.box = func() bool { _, on, _ := svc.tradeHistoryOn(); return on }
 
 	// The Expedition reward chosen in the current map, in a box of its own.
-	expeditionStripWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	expeditionStripWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "expstrip", Title: "MrW Overlay · Expedition", Width: expeditionStripNameWidth, Height: expeditionStripMaxHeight,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -303,15 +319,12 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=expstrip",
-	})
-	expeditionStripWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		expeditionStripWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, nil)
+	expeditionStripWindow.box = svc.expeditionStripOn
 
 	// The inventory's currency worth: like the Expedition labels, a
 	// see-through window over the game that lets clicks through.
-	invScanWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	invScanWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "invscan", Title: "MrW Overlay · Inventory", Width: 800, Height: 600,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -319,15 +332,11 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=invscan",
-	})
-	invScanWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		invScanWindow.Hide()
-		e.Cancel()
-	})
+	}, hides, nil)
 
 	// The inventory scan's state (the next map's base, the last map's
 	// gain), in a box of its own.
-	lootBoxWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	lootBoxWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "lootbox", Title: "MrW Overlay · Map loot", Width: lootBoxWidth, Height: lootBoxMaxHeight,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -335,14 +344,11 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=lootbox",
-	})
-	lootBoxWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		lootBoxWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, nil)
+	lootBoxWindow.box = svc.lootBoxOn
 
 	// What to watch for in the campaign area the player is in.
-	campaignBoxWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	campaignBoxWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "campaignbox", Title: "MrW Overlay · Campaign", Width: campaignBoxWidth, Height: campaignBoxHeight,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -350,14 +356,11 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=campaignbox",
-	})
-	campaignBoxWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		campaignBoxWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, nil)
+	campaignBoxWindow.box = svc.campaignBoxOn
 
 	// The campaign's run clock and splits.
-	speedrunBoxWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	speedrunBoxWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "speedrunbox", Title: "MrW Overlay · Speedrun", Width: speedrunBoxWidth, Height: speedrunBoxHeight,
 		Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
 		BackgroundType:    application.BackgroundTypeTransparent,
@@ -365,52 +368,30 @@ func Run(opt Options) {
 		IgnoreMouseEvents: true,
 		Windows:           application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: expeditionExStyle},
 		URL:               "/?view=speedrunbox",
-	})
-	speedrunBoxWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		speedrunBoxWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, nil)
+	speedrunBoxWindow.box = svc.speedrunBoxOn
 
 	// Each box's grip: a small window by its top-right corner that, unlike
 	// the box, takes the mouse (still never the focus), to drag it.
-	const gripExStyle = 0x08000000 | 0x80 | 0x8 // NOACTIVATE, TOOLWINDOW, TOPMOST
-	grips := map[string]application.Window{}
+	grips := map[string]*overlay.Grip{}
 	for _, box := range boxNames {
-		// Made off the screen: a grip not shown yet still drew its blank
-		// page in the middle of the screen, over every window.
-		grip := app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Name: "grip-" + box, Title: "MrW Overlay · Grip", Width: gripWidth, Height: gripHeight,
-			InitialPosition: application.WindowXY, X: -20000, Y: -20000,
-			Frameless: true, AlwaysOnTop: true, Hidden: true, DisableResize: true,
-			BackgroundType:   application.BackgroundTypeTransparent,
-			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
-			Windows:          application.WindowsWindow{HiddenOnTaskbar: true, ExStyle: gripExStyle},
-			URL:              "/?view=grip&box=" + box,
-		})
-		grip.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-			grip.Hide()
-			e.Cancel()
-		})
-		grips[box] = grip
+		grips[box] = overlay.NewGrip(func() { svc.DragBox(box) })
 	}
+	svc.setupLinuxGrips(grips)
 
 	// The build comparison (Alt+B): the player's Path of Building build and
 	// what a pasted item would change in it.
-	buildWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	buildWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name: "build", Title: "MrW Overlay · Build", Width: buildWidth, Height: 820,
 		MinWidth: 520, MinHeight: 480, Frameless: true, AlwaysOnTop: true,
 		Hidden: true, HideOnEscape: true,
 		BackgroundColour: svc.uiThemeBackground(),
 		Windows:          application.WindowsWindow{HiddenOnTaskbar: true}, URL: "/?view=build",
-	})
-	buildWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		buildWindow.Hide()
-		e.Cancel()
-	})
+	}, hides, nil)
 
 	// The tracker: an ordinary window meant to stay open beside the game
 	// (another monitor), its tabs filled by the logs and the trade site.
-	trackerWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	trackerWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name:             "tracker",
 		Title:            "MrW Overlay · Tracker",
 		Width:            1080,
@@ -421,16 +402,12 @@ func Run(opt Options) {
 		Hidden:           true,
 		BackgroundColour: svc.uiThemeBackground(),
 		URL:              "/?view=tracker",
-	})
-	trackerWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		trackerWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, nil)
 
 	// Settings live in a window of their own: an ordinary one that stays open
 	// beside the game, so a colour can be changed and tried with Reload
 	// without the panel vanishing on every click in between.
-	settingsWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	settingsWindow := svc.pages.add(application.WebviewWindowOptions{
 		Name:             "settings",
 		Title:            "MrW Overlay",
 		Width:            980,
@@ -441,12 +418,7 @@ func Run(opt Options) {
 		Hidden:           true,
 		BackgroundColour: svc.uiThemeBackground(),
 		URL:              "/?view=settings",
-	})
-	settingsWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		_ = svc.SetHotkeyCapture(false)
-		settingsWindow.Hide()
-		e.Cancel()
-	})
+	}, stays, func() { _ = svc.SetHotkeyCapture(false) })
 
 	trayMenu := func() *application.Menu {
 		m := app.NewMenu()
@@ -472,7 +444,7 @@ func Run(opt Options) {
 	tray.SetTooltip("MrW Overlay for POE 2")
 	tray.SetMenu(trayMenu())
 	svc.relabel = func() { tray.SetMenu(trayMenu()) }
-	tray.AttachWindow(panel).WindowOffset(8).OnClick(svc.togglePanel)
+	tray.OnClick(svc.togglePanel)
 
 	svc.app, svc.tray, svc.panel = app, tray, panel
 	svc.overlayWindow, svc.marketWindow, svc.settingsWindow = overlayWindow, marketWindow, settingsWindow
@@ -485,13 +457,29 @@ func Run(opt Options) {
 	svc.speedrunBoxWindow = speedrunBoxWindow
 	svc.buildWindow = buildWindow
 	svc.grips = grips
-	// Price check (Alt+E), market (Alt+M) and craft (Alt+F) shortcuts
-	// exist only while the overlay is switched on.
+	svc.pages.keepInGame(overlayWindow, marketWindow, craftWindow, expeditionWindow)
+	if opt.Show {
+		svc.pages.with(panel, func() { panel.Show() })
+	}
+	if opt.ShowCraft {
+		svc.pages.with(craftWindow, func() {})
+	}
+	// The shortcuts exist only while the overlay is switched on, and each
+	// only while it has a key.
 	shortcuts := func(s overlay.Settings) [][2]any {
 		if !s.Enabled {
 			return nil
 		}
-		list := [][2]any{{s.Hotkey, svc.captureOverlay}, {s.MarketHotkey, svc.toggleMarketFromHotkey}, {s.CraftHotkey, svc.toggleCraftFromHotkey}}
+		var list [][2]any
+		if s.Hotkey != "" {
+			list = append(list, [2]any{s.Hotkey, svc.captureOverlay})
+		}
+		if s.MarketHotkey != "" {
+			list = append(list, [2]any{s.MarketHotkey, svc.toggleMarketFromHotkey})
+		}
+		if s.CraftHotkey != "" {
+			list = append(list, [2]any{s.CraftHotkey, svc.toggleCraftFromHotkey})
+		}
 		if s.HideHotkey != "" {
 			list = append(list, [2]any{s.HideHotkey, svc.captureHide})
 		}
@@ -565,7 +553,7 @@ func Run(opt Options) {
 		if err := svc.rebindOverlay(overlay.Settings{}, initial); err != nil {
 			// A taken market shortcut must not cost the price check.
 			log.Printf("overlay shortcuts: %v", err)
-			if app.GlobalShortcut.Register(initial.Hotkey, svc.captureOverlay) == nil {
+			if initial.Hotkey != "" && app.GlobalShortcut.Register(initial.Hotkey, svc.captureOverlay) == nil {
 				svc.overlayHotkey = initial.Hotkey
 			}
 		}

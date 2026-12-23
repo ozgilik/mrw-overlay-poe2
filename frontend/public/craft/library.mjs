@@ -1,7 +1,8 @@
 // The craft library: saved crafts the player can go back to. Each entry
 // keeps the whole craft (item, history, session start) plus a summary for the
 // list. The app writes the list to a file (see craft_library.go); this module
-// only shapes it.
+// only shapes it. A shareable craft (share.mjs) is saved under its own id, so
+// it has one entry at most.
 
 export const libraryLimit = 100;
 // Crafts saved automatically when a new one starts; the oldest beyond this
@@ -20,9 +21,9 @@ export function parseLibrary(text) {
 
 // entryFor turns the current craft into a library entry. summary carries what
 // the list shows that the page knows best (base name, cost).
-export function entryFor({ item, history, sessionStart }, { name, auto = false, baseName = '', costEx = null, now = new Date() }) {
+export function entryFor({ item, history, sessionStart, share = null, baseCost = null }, { name, auto = false, baseName = '', costEx = null, now = new Date() }) {
   return {
-    id: `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    id: share?.id || `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     name: String(name || '').trim().slice(0, 80),
     auto,
     saved_at: now.toISOString(),
@@ -33,12 +34,13 @@ export function entryFor({ item, history, sessionStart }, { name, auto = false, 
     steps: history.length,
     cost_ex: costEx,
     corrupted: Boolean(item.corrupted), sanctified: Boolean(item.sanctified),
-    state: { format: 2, item: structuredClone(item), history: structuredClone(history), sessionStart },
+    state: { format: 2, item: structuredClone(item), history: structuredClone(history), sessionStart, ...(share ? { share: structuredClone(share) } : {}), ...(baseCost === null ? {} : { baseCost }) },
   };
 }
 
 // sameCraft: the craft is already in the library as it is now.
-export const sameCraft = (entry, { item, history }) =>
+export const sameCraft = (entry, { item, history, baseCost = null, share = null }) => (entry.state.baseCost ?? null) === baseCost &&
+  JSON.stringify([entry.state.share?.text, entry.state.share?.published]) === JSON.stringify([share?.text, share?.published]) &&
   JSON.stringify(entry.state.item) === JSON.stringify(item) && JSON.stringify(entry.state.history) === JSON.stringify(history);
 
 export function addEntry(list, entry) {
@@ -49,6 +51,18 @@ export function addEntry(list, entry) {
     next = next.filter(e => !drop.has(e.id));
   }
   return next.slice(0, libraryLimit);
+}
+
+// keepCraft saves a craft by hand. id is the entry it was saved as or opened
+// from: that one is brought up to date and keeps its name, unless another is
+// given; without one the craft gets an entry of its own. changed is false
+// when it is already saved as it stands.
+export function keepCraft(list, craft, { id = '', name = '', fallback = '', ...summary }) {
+  const kept = list.find(e => e.id === id);
+  if (kept && !kept.auto && !name && sameCraft(kept, craft)) return { list, entry: kept, changed: false };
+  const entry = entryFor(craft, { ...summary, name: name || (kept && !kept.auto ? kept.name : fallback) });
+  if (kept) entry.id = kept.id;
+  return { list: addEntry(list, entry), entry, changed: true };
 }
 
 export const removeEntry = (list, id) => list.filter(e => e.id !== id);

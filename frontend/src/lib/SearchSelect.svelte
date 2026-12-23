@@ -4,11 +4,15 @@
   // (wordMatcher: every typed word must appear).
   import { wordMatcher } from './wordMatch'
   type Option = { id?: string | null; text: string }
-  let { options, value, onchange, label = '' }: {
+  let { options, value, onchange, label = '', placeholder = '', roomy = false }: {
     options: Option[]
     value: string
     onchange: (value: string) => void
     label?: string
+    // Shown while nothing is chosen (a list to add from chooses nothing).
+    placeholder?: string
+    // At the size of an ordinary window rather than the market's.
+    roomy?: boolean
   } = $props()
 
   const listId = $props.id()
@@ -57,10 +61,10 @@
   }
 </script>
 
-<span class="search-select">
+<span class="search-select" class:roomy>
   <input
     value={open ? query : selectedText}
-    placeholder={open ? selectedText : ''}
+    placeholder={(open && selectedText) || placeholder}
     aria-label={label || undefined}
     role="combobox"
     aria-expanded={open}
@@ -93,5 +97,8 @@
   .options{position:absolute;z-index:30;top:100%;left:0;right:0;max-height:260px;overflow:auto;border:1px solid var(--ui-line-strong,#555042);background:var(--ui-sunk,#111310);box-shadow:0 10px 30px var(--ui-shadow,#000)}
   button{display:block;width:100%;padding:6px 7px;border:0;border-bottom:1px solid var(--ui-line,#282a25);background:transparent;color:var(--ui-gold-bright,#c3bda8);text-align:left;font:inherit;font-size:10px;cursor:pointer}
   button.active{background:var(--ui-hover,#25271f)}
+  .roomy input{padding:8px 22px 8px 10px;border-color:var(--line-strong);background:var(--sunk);color:var(--text);font-size:13px}
+  .roomy button{padding:7px 10px;font-size:12.5px}
+  .roomy .caret{right:9px;font-size:11px}
   button.chosen{color:var(--gold-bright,#e2c675)}
 </style>

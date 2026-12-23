@@ -55,9 +55,10 @@ func TestBaseLevelsMatchCraftData(t *testing.T) {
 	}
 }
 
-// Bases from level 65 up are scanned, low ones only when NeverSink lists
-// them, and a base the level table does not know (one that does not drop)
-// not at all. NeverSink's valuable bases go first; its chance bases do not.
+// Bases from MinScanLevel up are scanned, low ones only when NeverSink or
+// lowValuable lists them, and a base the level table does not know (one that
+// does not drop) not at all. NeverSink's valuable bases go first; its chance
+// bases do not.
 func TestBuildCandidatesSkipsLowLevelBases(t *testing.T) {
 	ex := Exceptions{
 		Valuable: map[string]bool{"Withered Wand": true, "Vile Robe": true},
@@ -80,6 +81,31 @@ func TestBuildCandidatesSkipsLowLevelBases(t *testing.T) {
 	}
 	if low := LowLevelBases(bases, ex); !slices.Equal(low, []string{"Leather Vest"}) {
 		t.Errorf("low-level bases %v, want [Leather Vest]", low)
+	}
+}
+
+// The limit itself: the lowest scanned level is in, the one below is out. And
+// every base kept on its own is a real one below the limit, so a renamed base
+// or a lower limit does not leave a dead entry behind.
+func TestScanLevelLimit(t *testing.T) {
+	bases := []string{"Sanctified Staff", "Gold Gloves", "Roaring Staff"}
+	if lv, _ := BaseLevel("Sanctified Staff"); lv != MinScanLevel {
+		t.Fatalf("Sanctified Staff level %d, want the limit %d", lv, MinScanLevel)
+	}
+	if got := BuildCandidates(bases, Exceptions{}); len(got) != len(bases) {
+		t.Errorf("candidates %v, want all of %v", got, bases)
+	}
+	for _, b := range BaseNames() {
+		lv, _ := BaseLevel(b)
+		listed := len(BuildCandidates([]string{b}, Exceptions{})) == 1
+		if want := lv >= MinScanLevel || lowValuable[b]; listed != want {
+			t.Errorf("%s (level %d): scanned %v, want %v", b, lv, listed, want)
+		}
+	}
+	for b := range lowValuable {
+		if lv, ok := BaseLevel(b); !ok || lv >= MinScanLevel {
+			t.Errorf("%s: level %d (%v), not a base below %d", b, lv, ok, MinScanLevel)
+		}
 	}
 }
 

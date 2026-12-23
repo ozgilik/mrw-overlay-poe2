@@ -1,5 +1,5 @@
 import { t } from './i18n.mjs';
-import { candidates, chooseWeighted, roll, overlaps, count, removeMod, removable, sideLimit, isFull, isCrafted, craftedLimit, overfull } from './engine.mjs';
+import { candidates, chooseWeighted, roll, overlaps, count, removeMod, removable, sideLimit, isFull, isCrafted, craftedLimit, overfull, drawPools } from './engine.mjs';
 import { filterOmenRows } from './omens.mjs';
 const noOmens = {side:null,tags:[],quantity:1};
 
@@ -75,8 +75,11 @@ export function specialReason(item, data, rule, effects=noOmens) {
   return availableEssences(item,data,rule).length ? '' : t('err.essenceNoRoom');
 }
 
+// What a Desecrated modifier can become: the base pool, with a socketed rune's
+// modifiers ("Can roll Marksman modifiers"), and the Abyss lords' own. An omen
+// that names a lord leaves only the last (the rules' draws, craft-rules.json).
 export function boneRows(item,data,rule,effects=noOmens) {
-  return filterOmenRows((effects.tags.length ? ['desecrated'] : ['normal','desecrated'])
+  return filterOmenRows(drawPools(item,effects.tags.length ? 'desecrateLord' : 'desecrate')
     .flatMap(pool => candidates(item,data,{pool,minimum:rule.minimum || 1})),effects);
 }
 

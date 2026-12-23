@@ -230,19 +230,24 @@ func TestRunKeepsExperienceAndGold(t *testing.T) {
 	if !s.NeedExp(lg) {
 		t.Fatal("back from a map: experience is needed")
 	}
+	// Gold went down: some was spent, so what the map brought is not known.
 	r, m := scan(i64(1600), i64(450))
-	if r.Exp == nil || *r.Exp != 600 || r.Gold == nil || *r.Gold != -50 {
+	if r.Exp == nil || *r.Exp != 600 || r.Gold != nil {
 		t.Fatalf("run: %v %v", r.Exp, r.Gold)
 	}
-	if *m.Exp != 600 || *m.Gold != -50 {
+	if *m.Exp != 600 || m.Gold != nil {
 		t.Fatalf("map: %v %v", m.Exp, m.Gold)
+	}
+	// Loot sold at home is no part of the next map.
+	if err := s.SetReadout(lg, nil, nil, i64(700)); err != nil {
+		t.Fatal(err)
 	}
 
 	// Back into the same map: its second run adds up.
 	s.Entered(lg, mapA, now)
 	s.Entered(lg, hideout, now)
-	r, m = scan(i64(1700), i64(460))
-	if *r.Exp != 100 || *m.Exp != 700 || *m.Gold != -40 {
+	r, m = scan(i64(1700), i64(710))
+	if *r.Exp != 100 || *m.Exp != 700 || *m.Gold != 10 {
 		t.Fatalf("second run: %v, map %v %v", *r.Exp, *m.Exp, *m.Gold)
 	}
 
@@ -256,8 +261,26 @@ func TestRunKeepsExperienceAndGold(t *testing.T) {
 		t.Fatalf("across an unread map: %v %v", r.Exp, r.Gold)
 	}
 	total := Sum(s.Maps(lg), time.Time{})
-	if total.Exp != 700 || total.ExpMaps != 1 || total.Gold != -40 || total.GoldMaps != 1 {
+	if total.Exp != 700 || total.ExpMaps != 1 || total.Gold != 10 || total.GoldMaps != 1 {
 		t.Fatalf("total: %+v", total)
+	}
+}
+
+func TestDropSpentTakesOutGoldThatWentDown(t *testing.T) {
+	maps := []Map{
+		{Gold: i64(70), Runs: []Run{{Gold: i64(100)}, {Gold: i64(-30)}}},
+		{Gold: i64(-5), Runs: []Run{{Gold: i64(-5)}, {Unread: true}}},
+		{Gold: i64(8), Runs: []Run{{Gold: i64(8)}}},
+	}
+	dropSpent(maps)
+	if maps[0].Gold == nil || *maps[0].Gold != 100 || maps[0].Runs[1].Gold != nil {
+		t.Errorf("a map with one run spent: %v", maps[0].Gold)
+	}
+	if maps[1].Gold != nil {
+		t.Errorf("a map with no gold known: %v", *maps[1].Gold)
+	}
+	if maps[2].Gold == nil || *maps[2].Gold != 8 {
+		t.Errorf("an untouched map: %v", maps[2].Gold)
 	}
 }
 
@@ -304,5 +327,62 @@ func TestExperienceFromBeforeTheAppStartedIsNotABase(t *testing.T) {
 	_, r, _ = s.Scanned(lg, Scan{At: now, Items: map[string]int{}, Exp: i64(9700)}, worth)
 	if r.Exp == nil || *r.Exp != 200 {
 		t.Fatalf("run from a read on arrival: %v", r.Exp)
+	}
+}
+
+// An average by map is over the maps the loot was counted in: read ones, and
+// ones left unread before a read, which that read's gain takes in.
+func TestSumCountsTheMapsItsLootIsFrom(t *testing.T) {
+	at := func(min int) time.Time { return time.Date(2026, 12, 22, 7, min, 0, 0, time.UTC) }
+	run := func(from, to int) Run { return Run{From: at(from), To: at(to), Fresh: true} }
+	unread := func(from, to int) Run { return Run{From: at(from), To: at(to), Unread: true} }
+	stale := run(20, 40) // its base is from before the map at 21
+	stale.Fresh = false
+	list := []Map{ // newest first
+		{Runs: []Run{unread(55, 60)}}, // nothing was read after it
+		{ValueEx: 4, Runs: []Run{unread(41, 45), run(45, 50)}},
+		{ValueEx: 30, Runs: []Run{stale}},
+		{Runs: []Run{unread(21, 30)}}, // in the gain of the one above
+		{Runs: []Run{run(10, 20)}},    // read, and brought nothing
+		{Runs: []Run{{From: at(5), To: at(9), NoBase: true}}},
+		{},
+	}
+	if got := Sum(list, time.Time{}); got.Maps != 7 || got.Read != 4 || got.ValueEx != 34 {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The same through the log itself: home and out again without a read.
+func TestAMapLeftUnreadIsInTheNextGain(t *testing.T) {
+	s := New(t.TempDir())
+	const lg = "L"
+	now := time.Date(2026, 12, 22, 7, 0, 0, 0, time.UTC)
+	step := func() time.Time { now = now.Add(time.Minute); return now }
+	home, read := Area{ID: "HideoutX", Rest: true}, func(n int) {
+		t.Helper()
+		if _, _, err := s.Scanned(lg, Scan{At: step(), Items: map[string]int{"Orb": n}}, func(string) float64 { return 1 }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enter := func(a Area) {
+		t.Helper()
+		if err := s.Entered(lg, a, step()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enter(home)
+	read(0)
+	for i, readAfter := range []bool{true, false, true, false} {
+		enter(Area{ID: "MapA", Seed: string(rune('a' + i))})
+		enter(home)
+		if readAfter {
+			read(10 * (i + 1)) // 10 after the first, 30 after the third
+		}
+	}
+	enter(Area{ID: "MapB", Seed: "z"}) // closes the fourth's run unread
+	got := Sum(s.Maps(lg), time.Time{})
+	// 10 from the first, 20 from the second and third together.
+	if got.Maps != 4 || got.Read != 3 || got.ValueEx != 30 {
+		t.Errorf("%+v", got)
 	}
 }

@@ -69,8 +69,18 @@ type monitorInfo struct {
 
 var (
 	gameProcMu sync.Mutex
-	gameProcs  = map[uint32]bool{}
+	gameProcs  = map[uint32]gameProc{}
 )
+
+// gameProc is whether a process was the game when it was last looked at.
+// Windows gives the number of a process that ended to another, so what is
+// known of one holds for gameProcFor only.
+type gameProc struct {
+	game bool
+	at   time.Time
+}
+
+const gameProcFor = 5 * time.Second
 
 // ForegroundWindow returns the window that currently receives keyboard input.
 func ForegroundWindow() uintptr {
@@ -97,11 +107,11 @@ func IsGameWindow(hwnd uintptr) bool {
 	}
 	gameProcMu.Lock()
 	defer gameProcMu.Unlock()
-	if v, ok := gameProcs[pid]; ok {
-		return v
+	if p, ok := gameProcs[pid]; ok && time.Since(p.at) < gameProcFor {
+		return p.game
 	}
 	v := strings.HasPrefix(strings.ToLower(filepath.Base(processImage(pid))), "pathofexile")
-	gameProcs[pid] = v
+	gameProcs[pid] = gameProc{game: v, at: time.Now()}
 	return v
 }
 
@@ -405,28 +415,10 @@ const (
 )
 
 const (
-	gwlStyle       = ^uintptr(15) // -16
 	wsPopup        = 0x80000000
-	wsFrameStyles  = 0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000 // CAPTION, THICKFRAME, SYSMENU, MINIMIZEBOX, MAXIMIZEBOX
 	swpNoMove      = 0x0002
 	swpFrameChange = 0x0020
 )
-
-// Popup drops hwnd's frame styles (caption, sizing border, system menu):
-// Windows keeps a window with a caption at least a caption tall, too big
-// for a box's grip.
-func Popup(hwnd uintptr) {
-	if hwnd == 0 {
-		return
-	}
-	style, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlStyle)
-	want := style&^wsFrameStyles | wsPopup
-	if want == style {
-		return
-	}
-	procSetWindowLongPtrW.Call(hwnd, gwlStyle, want)
-	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChange)
-}
 
 // MoveTo puts hwnd at the screen rectangle r (physical pixels) without
 // showing it or changing its order: a hidden window moved so before it is

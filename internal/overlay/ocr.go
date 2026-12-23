@@ -525,10 +525,20 @@ func abs(n int) int {
 // unrotate maps line boxes back onto the image the recognizer was given.
 // When it finds the text slanted (TextAngle, degrees clockwise) it reads a
 // straightened copy and boxes the words there; on the game's level text it
-// now and then finds a slant of a few degrees that is not there (4.6° on a
-// 1344 px wide 1080p capture), which shifts the boxes' right edges by tens of
-// pixels from row to row. Turning the boxes by the angle around the image's
-// centre (cx, cy) puts them back.
+// now and then finds a slant that is not there (1.5° to 4.6° measured on
+// captures of the Runeshape panel, far more on a noisy one), which shifts the
+// boxes' right edges by tens of pixels from row to row. Turning each box's
+// centre by the angle around the image's centre (cx, cy) puts it back.
+//
+// The box's size is put back too. The text lies level on the screen, so in the
+// turned copy it slants, and the upright box around a slanted line w wide and
+// h tall is
+//
+//	W = w·cos + h·sin,  H = w·sin + h·cos
+//
+// (measured: at 1.5° a 546 px row comes out 40 px tall, not 30). Solved for
+// the line itself: h = (H·cos − W·sin) / cos 2a, and w alike. The words' boxes
+// do not fill that box to the pixel, so h is kept within reason.
 func unrotate(lines []OcrLine, angle, cx, cy float64) {
 	rad := angle * math.Pi / 180
 	sin, cos := math.Sin(rad), math.Cos(rad)
@@ -538,12 +548,26 @@ func unrotate(lines []OcrLine, angle, cx, cy float64) {
 	}
 	for i := range lines {
 		l := &lines[i]
-		x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
-		for _, p := range [][2]float64{{l.X, l.Y}, {l.X + l.W, l.Y}, {l.X, l.Y + l.H}, {l.X + l.W, l.Y + l.H}} {
-			x, y := turn(p[0], p[1])
-			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
-		}
+		x, y := turn(l.X+l.W/2, l.Y+l.H/2)
 		textRight, _ := turn(l.TextRight, l.Y+l.H/2)
-		l.X, l.Y, l.W, l.H, l.TextRight = x0, y0, x1-x0, y1-y0, textRight
+		w, h := levelSize(l.W, l.H, rad)
+		l.X, l.Y, l.W, l.H, l.TextRight = x-w/2, y-h/2, w, h, textRight
 	}
+}
+
+// levelSize is the size of a level line whose upright box, in a copy turned
+// by rad, is W by H (see unrotate). A slant past 30° is no misjudged level
+// text any more; the box is then left as it is.
+func levelSize(W, H, rad float64) (w, h float64) {
+	sin, cos := math.Abs(math.Sin(rad)), math.Cos(rad)
+	if sin > 0.5 {
+		return W, H
+	}
+	div := cos*cos - sin*sin
+	w = (W*cos - H*sin) / div
+	h = (H*cos - W*sin) / div
+	// A line is at least a fifth as tall as its box and never taller, nor
+	// taller than it is wide.
+	h = min(max(h, H/5), H)
+	return max(w, h), h
 }

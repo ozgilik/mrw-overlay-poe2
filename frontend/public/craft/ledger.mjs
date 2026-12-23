@@ -5,6 +5,15 @@ export function usageEntry(id, name, prices) {
     league:prices.league,price_at:prices.generated_at,source:prices.origin};
 }
 
+// What the player paid for the base, in Divine Orbs; null when not given.
+export const baseCostOf = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+// The currency's Exalted total with the base added at the current Divine
+// price. base is null when there is no such price: it is then left out.
+export function withBase(total, baseCost, divine) {
+  if (baseCost === null) return { total, base: 0 };
+  return divine === null ? { total, base: null } : { total: total + baseCost * divine, base: baseCost * divine };
+}
+
 export function summarize(history) {
   const rows = new Map(); let total = 0, unknown = 0;
   for (const entry of history) for (const usage of entry.usages || (entry.usage ? [entry.usage] : [])) {

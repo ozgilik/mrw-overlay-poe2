@@ -319,6 +319,13 @@ export interface Settings {
     "chat_commands": ChatCommand[] | null;
 
     /**
+     * LightVersion takes a window out of memory a minute after it is closed;
+     * off (the default), every window opened stays in memory and opens at
+     * once.
+     */
+    "light_version": boolean;
+
+    /**
      * PanelHotkey opens the main panel, as a click on the tray icon does.
      * Like the commands it is taken only while the game is the active window.
      */

@@ -102,7 +102,7 @@ func (s *AppService) speedrunBoxOn() bool {
 	return s.overlaySettings.Enabled && s.overlaySettings.SpeedrunBox
 }
 
-// speedrunLogPath is the game's log: the one the game showed this time, or
+// speedrunLogPath is the game's log (GameVersion asks for it too): the one the game showed this time, or
 // the one read last.
 func (s *AppService) speedrunLogPath() string {
 	if path, _ := s.gameLog.Load().(string); path != "" {
@@ -324,7 +324,7 @@ func (s *AppService) ToggleSpeedrunExpanded() {
 
 func (s *AppService) speedrunChanged() {
 	if s.app != nil {
-		s.app.Event.Emit("speedrun-status", s.GetSpeedrunStatus())
+		tell("speedrun-status", s.GetSpeedrunStatus(), s.speedrunBoxWindow, s.trackerWindow)
 	}
 	s.syncSpeedrunBox()
 }
@@ -356,7 +356,7 @@ func (s *AppService) syncSpeedrunBox() {
 		return
 	}
 	client, ok := overlay.GameClient()
-	if !ok {
+	if !ok || !s.pages.open(w, s.syncSpeedrunBox) {
 		return
 	}
 	showOver(w, s.speedrunBoxRect(client))
@@ -384,8 +384,13 @@ func (s *AppService) PlaceSpeedrunBox() string {
 		return PlaceNoGame
 	}
 	s.speedrunPlacing.Store(true)
-	w.SetIgnoreMouseEvents(false)
-	showOver(w, s.speedrunBoxRect(client))
+	s.pages.with(w, func() {
+		if !s.speedrunPlacing.Load() {
+			return // ended while the window was being made
+		}
+		w.SetIgnoreMouseEvents(false)
+		showOver(w, s.speedrunBoxRect(client))
+	})
 	s.speedrunChanged()
 	return PlaceOK
 }

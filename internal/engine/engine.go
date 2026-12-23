@@ -670,7 +670,19 @@ func (e *Engine) run(ctx context.Context) (err error) {
 			validBases[strings.ToLower(b)] = b
 		}
 	}
-	names.DropGone(validBases) // the trade list can lag behind the game
+	// The exchange's list is the third: what it trades and the base filter
+	// matches by class only (a pinnacle key) or does not know yet (an omen of
+	// the newest patch) had a price here and no rule to carry it.
+	exchangeNames, xerr := trade.ExchangeNames(ctx, filepath.Join(e.dataDir, "trade_static.json"))
+	if xerr != nil {
+		e.logf("%s", i18n.T("log.exchangeFailed", xerr))
+	}
+	for _, n := range exchangeNames {
+		if _, ok := validBases[strings.ToLower(n)]; !ok {
+			validBases[strings.ToLower(n)] = n
+		}
+	}
+	names.DropGone(validBases) // the trade lists can lag behind the game
 
 	var ex trade.Exceptions
 	ex.Valuable, ex.Chance = neversink.ExceptionalBaseLists(baseContent)

@@ -153,7 +153,7 @@ func TestWellOfSoulsScreenshots(t *testing.T) {
 				texts[i] = in.Pick(o.Reads)
 			}
 		}
-		for _, o := range in.Options(texts, "") {
+		for _, o := range in.Options(texts, wellofsouls.Item{}) {
 			t.Logf("  -> %+v", o)
 		}
 	}

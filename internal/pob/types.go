@@ -41,14 +41,18 @@ type SkillGroup struct {
 	MainActive int      `json:"mainActive"`
 }
 
-// GearSlot is an equipment slot: the item in it, or empty (Name "").
+// GearSlot is an equipment slot: the item in it, or empty (Name "", no
+// Item). Slot is PoB's label for it, Key its own name for the slot ("Ring 1",
+// "Weapon 2 Swap").
 type GearSlot struct {
-	Slot      string `json:"slot"`
-	Name      string `json:"name,omitempty"`
-	Rarity    string `json:"rarity,omitempty"`
-	WeaponSet int    `json:"weaponSet,omitempty"`
-	ActiveSet bool   `json:"activeSet,omitempty"`
-	Inactive  bool   `json:"inactive,omitempty"`
+	Slot      string    `json:"slot"`
+	Key       string    `json:"key,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Rarity    string    `json:"rarity,omitempty"`
+	WeaponSet int       `json:"weaponSet,omitempty"`
+	ActiveSet bool      `json:"activeSet,omitempty"`
+	Inactive  bool      `json:"inactive,omitempty"`
+	Item      *ItemInfo `json:"item,omitempty"`
 }
 
 // Equipped names the item a page edit put into the build.
@@ -132,6 +136,14 @@ type Requirement struct {
 	Have Attributes `json:"have"`
 }
 
+// ItemProp is a number of the item itself: a defence, a weapon's damage a
+// second. Fmt is as on a Stat, with a % where the value is one.
+type ItemProp struct {
+	Label string  `json:"label"`
+	Value float64 `json:"value"`
+	Fmt   string  `json:"fmt"`
+}
+
 // ItemInfo is the item as PoB read it.
 type ItemInfo struct {
 	Name      string      `json:"name"`
@@ -139,10 +151,12 @@ type ItemInfo struct {
 	Base      string      `json:"base,omitempty"`
 	Rarity    string      `json:"rarity,omitempty"`
 	Type      string      `json:"type,omitempty"`
+	SubType   string      `json:"subType,omitempty"`
 	Quality   int         `json:"quality,omitempty"`
 	Corrupted bool        `json:"corrupted,omitempty"`
 	Lines     []ItemLine  `json:"lines"`
 	Req       Requirement `json:"req"`
+	Props     []ItemProp  `json:"props,omitempty"`
 }
 
 // Comparison is what an item would change, slot by slot.

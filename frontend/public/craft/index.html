@@ -10,17 +10,20 @@
 <body>
   <header class="masthead">
     <div class="title"><span class="diamond" aria-hidden="true">◇</span><div><h1 data-i18n="title"></h1><p data-i18n="subtitle"></p></div></div>
-    <div class="header-actions"><button id="undo" data-i18n="undo" disabled></button><button id="download" data-i18n="save" disabled></button></div>
+    <div class="header-actions"><button id="community-open" data-i18n="com.title" disabled></button><button id="undo" data-i18n="undo" disabled></button><button id="share" class="primary" data-i18n="share.button" hidden></button><button id="save" data-i18n="save" disabled></button></div>
   </header>
   <main class="workbench" id="workbench" aria-busy="true">
     <aside class="item-column">
+      <section id="share-bar" class="share-bar"><div><strong id="share-title"></strong><p id="share-detail" class="hint"></p></div><button id="share-toggle" disabled></button></section>
       <section class="setup"><h2 data-i18n="item"></h2>
         <div class="item-settings"><div><label for="item-class" data-i18n="itemClass"></label><select id="item-class" disabled></select></div>
           <div id="variant-field"><label for="variant" data-i18n="variant"></label><select id="variant" disabled></select></div></div>
         <div class="item-settings one"><div class="base-picker"><label for="base" data-i18n="base"></label>
           <button id="base" type="button" class="base-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="base-pop" disabled><span id="base-label"></span><i aria-hidden="true">▾</i></button>
           <div id="base-pop" class="base-pop" hidden><input id="base-search" type="search" autocomplete="off" role="combobox" aria-controls="base-list" aria-expanded="true" data-i18n-placeholder="base.search"><ul id="base-list" role="listbox"></ul></div></div></div>
-        <div id="socket-field" hidden><div class="item-settings"><div><label for="sockets" data-i18n="sockets"></label><select id="sockets" disabled></select></div></div>
+        <div class="item-settings"><div id="socket-count" hidden><label for="sockets" data-i18n="sockets"></label><select id="sockets" disabled></select></div>
+          <div><label for="base-cost" data-i18n="baseCost"></label><input id="base-cost" type="number" min="0" step="any" data-i18n-placeholder="baseCost.none" disabled></div></div>
+        <div id="socket-field" hidden>
           <div id="socket-slots" class="item-settings socket-slots"></div><p id="rune-hint" class="field-hint"></p></div>
         <div class="item-settings three"><div><label for="ilvl">Item Level</label><input id="ilvl" type="number" min="1" max="100" value="81" disabled></div>
           <div><label for="quality">Quality</label><input id="quality" type="number" min="0" max="20" value="20" disabled></div>
@@ -35,7 +38,7 @@
         <p id="item-state" class="item-state" hidden></p>
         <div class="item-tools"><button id="clear" data-i18n="clear" disabled></button><button id="reset" data-i18n="reset" disabled></button></div>
       </article>
-      <p class="hint" data-i18n="hint.rarity"></p>
+      <p id="rarity-hint" class="hint" data-i18n="hint.rarity"></p>
       <section class="history"><h2 data-i18n="cost.title"></h2><p id="cost-total">0 Exalted</p><p id="cost-rate" class="hint"></p><p id="price-info" class="hint"></p><ul id="cost-breakdown"></ul><p class="hint" data-i18n="cost.hint"></p></section>
       <section class="history"><h2 data-i18n="history.title"></h2><ol id="history"></ol></section>
       <section class="history library"><h2 data-i18n="lib.title"></h2>
@@ -72,11 +75,12 @@
           <div id="sim-pending" class="sim-pending" hidden><p id="sim-pending-text"></p><div><button id="sim-keep" class="primary" data-i18n="sim.keep"></button><button id="sim-revert" data-i18n="sim.revert"></button></div></div>
           <div id="sim-result" class="sim-result" hidden></div>
           <p class="hint" data-i18n="sim.note"></p>
+          <p id="sim-share-note" class="hint" data-i18n="share.simNote" hidden></p>
         </div>
       </section>
       <section class="mod-section"><div class="section-head"><h2 data-i18n="design.title"></h2><span data-i18n="design.lead"></span></div>
         <div class="filters"><div class="search-field"><label for="search" data-i18n="search"></label><input id="search" type="search" data-i18n-placeholder="search.placeholder" disabled></div><div><label for="pool" data-i18n="pool"></label><select id="pool" disabled><option value="normal" data-i18n="pool.normal"></option><option value="desecrated">Desecrated</option><option value="essence">Essence</option><option value="perfect_essence">Perfect Essence</option></select></div></div>
-        <p class="pool-note" data-i18n="design.note"></p>
+        <p id="design-note" class="pool-note" data-i18n="design.note"></p>
         <p id="pool-hint" class="pool-note" hidden></p>
         <p id="odds-note" class="pool-note"></p>
         <p id="weight-note" class="pool-note weight-note"></p>
@@ -86,6 +90,37 @@
     </div>
   </main>
   <footer><span id="source-info"></span><a id="source-link" href="https://poe2db.tw/us/Gloves_str#ModifiersCalc" target="_blank" rel="noreferrer" data-i18n="source.open"></a></footer>
+  <dialog id="viewer" class="viewer" aria-labelledby="viewer-title">
+    <header class="viewer-head"><div><h2 id="viewer-title"></h2><p id="viewer-meta"></p><p id="viewer-description"></p><p id="viewer-older" class="older" hidden></p></div>
+      <button id="viewer-close" data-i18n-aria-label="view.close">×</button></header>
+    <div id="share-form" class="share-form" hidden>
+      <div><label for="share-name" data-i18n="share.name"></label><input id="share-name" type="text" autocomplete="off" data-i18n-placeholder="share.namePlaceholder"></div>
+      <div><label for="share-description" data-i18n="share.description"></label><input id="share-description" type="text" autocomplete="off" data-i18n-placeholder="share.descriptionPlaceholder"></div>
+    </div>
+    <div class="viewer-body">
+      <ol id="viewer-list" class="viewer-list"></ol>
+      <div class="viewer-stage">
+        <div class="viewer-nav"><button id="viewer-prev" data-i18n-aria-label="view.prev">‹</button><span id="viewer-at" aria-live="polite"></span><button id="viewer-next" data-i18n-aria-label="view.next">›</button></div>
+        <p id="viewer-note" class="viewer-note"></p>
+        <div id="viewer-note-field" hidden><label for="viewer-note-input" data-i18n="share.note"></label><input id="viewer-note-input" type="text" autocomplete="off" data-i18n-placeholder="share.notePlaceholder"></div>
+        <article id="viewer-card" class="item-card"></article>
+        <section class="viewer-cost"><h3 data-i18n="cost.title"></h3><p id="viewer-total"></p><ul id="viewer-breakdown"></ul><p id="viewer-cost-hint" class="hint"></p></section>
+      </div>
+    </div>
+    <footer id="share-foot" class="share-foot" hidden><p id="share-reason" role="status"></p><button id="share-connect" data-i18n="share.connect" hidden></button><button id="share-send" class="primary"></button></footer>
+    <footer id="reader-foot" class="share-foot" hidden></footer>
+  </dialog>
+  <dialog id="community" class="viewer" aria-labelledby="com-title">
+    <header class="viewer-head"><div><h2 id="com-title" data-i18n="com.title"></h2><p data-i18n="com.lead"></p></div>
+      <button id="com-close" data-i18n-aria-label="view.close">×</button></header>
+    <div class="com-bar">
+      <div><label for="com-class" data-i18n="itemClass"></label><select id="com-class"></select></div>
+      <div><label for="com-text" data-i18n="com.search"></label><input id="com-text" type="search" maxlength="60" autocomplete="off" data-i18n-placeholder="com.searchPlaceholder"></div>
+      <div class="com-tabs"><button type="button" data-only="" data-i18n="com.tabAll"></button><button type="button" data-only="saved" data-i18n="com.tabSaved"></button><button type="button" data-only="own" data-i18n="com.tabOwn"></button></div>
+      <p id="com-hint" class="hint" data-i18n="com.hint"></p>
+    </div>
+    <div class="com-body"><p id="com-status" role="status"></p><div id="com-list" class="com-list"></div><button id="com-more" type="button" data-i18n="com.more" hidden></button></div>
+  </dialog>
   <script type="module" src="app.mjs"></script>
 </body>
 </html>

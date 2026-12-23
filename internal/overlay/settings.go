@@ -36,6 +36,10 @@ type Settings struct {
 	// they keep working everywhere else (F5 still reloads a browser page).
 	ChatEnabled bool          `json:"chat_enabled"`
 	Commands    []ChatCommand `json:"chat_commands"`
+	// LightVersion takes a window out of memory a minute after it is closed;
+	// off (the default), every window opened stays in memory and opens at
+	// once.
+	LightVersion bool `json:"light_version"`
 	// PanelHotkey opens the main panel, as a click on the tray icon does.
 	// Like the commands it is taken only while the game is the active window.
 	PanelHotkey string `json:"panel_hotkey"`
@@ -292,24 +296,21 @@ func (s *Settings) Normalize() {
 			delete(s.PriceStart, kind)
 		}
 	}
+	// An empty shortcut is one the player took away: nothing opens by
+	// accident then. A key a settings file does not have yet gets its default
+	// in LoadSettings.
 	s.Hotkey = strings.TrimSpace(s.Hotkey)
-	if s.Hotkey == "" {
-		s.Hotkey = "Alt+E"
-	}
 	s.MarketHotkey = strings.TrimSpace(s.MarketHotkey)
-	if s.MarketHotkey == "" {
-		s.MarketHotkey = "Alt+M"
-	}
 	s.LiveSound = strings.TrimSpace(s.LiveSound)
 	s.CraftHotkey = strings.TrimSpace(s.CraftHotkey)
-	if s.CraftHotkey == "" {
-		s.CraftHotkey = "Alt+F"
-	}
 	s.HideHotkey = strings.TrimSpace(s.HideHotkey)
-	if s.HideHotkey == "" && !s.uses("Alt+H") {
+	if key := s.HideHotkey; strings.EqualFold(key, "Alt+H") {
 		// A player who already gave Alt+H to something else keeps it; the
 		// hide shortcut then stays off until they pick one.
-		s.HideHotkey = "Alt+H"
+		s.HideHotkey = ""
+		if !s.uses(key) {
+			s.HideHotkey = key
+		}
 	}
 	s.ExpeditionHotkey = strings.TrimSpace(s.ExpeditionHotkey)
 	if strings.EqualFold(s.ExpeditionHotkey, "Alt+Q") && s.uses("Alt+Q") {
@@ -368,9 +369,6 @@ func (s *Settings) Normalize() {
 	}
 	s.HideoutHotkey, s.DndHotkey = "", ""
 	s.PanelHotkey = strings.TrimSpace(s.PanelHotkey)
-	if s.PanelHotkey == "" {
-		s.PanelHotkey = "F9"
-	}
 	if len(s.Commands) > MaxChatCommands {
 		s.Commands = s.Commands[:MaxChatCommands]
 	}

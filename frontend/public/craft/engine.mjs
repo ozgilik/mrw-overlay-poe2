@@ -5,7 +5,8 @@ import { isInfuser, infuseReason, applyInfuser } from './infuser.mjs';
 export const limits = { Normal: 0, Magic: 1, Rare: 3 };
 // Rules that change with the game's patches come with the data
 // (data/craft-rules.json, also in a downloaded game-data pack) instead of
-// being written here: what Fracturing needs, and currencies defined there.
+// being written here: what Fracturing needs, which pools a roll draws from,
+// and currencies defined there.
 // setCraftRules is called once the data is read; the defaults are 1.0's.
 export const defaultCraftRules = Object.freeze({
   fracture: Object.freeze({
@@ -16,10 +17,24 @@ export const defaultCraftRules = Object.freeze({
     allowIfFractured: false,        // the item may already have a fractured affix
     fracturedCount: false,          // fractured affixes count toward the minimum
   }),
+  // The modifier pools each kind of roll draws from, by their names in the
+  // data pages. "rune" stands for the pools of the item's socketed runes.
+  // The Well of Souls' labels (internal/wellofsouls) read desecrate too.
+  draws: Object.freeze({
+    orb: Object.freeze(['normal', 'rune']),                      // every orb that adds a modifier
+    desecrate: Object.freeze(['normal', 'rune', 'desecrated']),  // what a Desecrated modifier can become
+    desecrateLord: Object.freeze(['desecrated']),                // the same with an omen that names an Abyss lord
+    forgemark: Object.freeze(['normal', 'rune']),                // what the Reforging Bench makes of a Forgemark
+  }),
 });
 let craftRules = defaultCraftRules, dataCurrencies = new Set();
 export function setCraftRules(loaded = {}) {
-  craftRules = { ...defaultCraftRules, ...loaded, fracture: { ...defaultCraftRules.fracture, ...(loaded.fracture || {}) } };
+  // A list that is missing or no list of names keeps its default.
+  const draws = Object.fromEntries(Object.entries(defaultCraftRules.draws).map(([use, pools]) => {
+    const given = loaded.draws?.[use];
+    return [use, Array.isArray(given) && given.length && given.every(p => typeof p === 'string') ? given : pools];
+  }));
+  craftRules = { ...defaultCraftRules, ...loaded, fracture: { ...defaultCraftRules.fracture, ...(loaded.fracture || {}) }, draws };
   dataCurrencies = new Set(Object.keys(loaded.currencies || {}));
 }
 export const fractureRules = () => craftRules.fracture;
@@ -35,15 +50,23 @@ export const supported = id => isCatalyst(id) || isInfuser(id) || dataCurrencies
 export const createItem = (base = 'Gloves_str') => ({ base, rarity: 'Normal', ilvl: 81, mods: [] });
 export const count = (item, side) => item.mods.filter(m => m.affix === side).length;
 export const overlaps = (a, b) => a.affix === b.affix && a.families.some(f => b.families.includes(f));
-// A socketed rune ("Can roll Marksman modifiers") adds its pool to every
-// random roll; its modifiers then compete with the base pool by weight.
-// item.runePools is set from the item's sockets; item.runePool is the single
-// rune of drafts saved before sockets.
-export const rollPools = item => ['normal', ...(item.runePools || (item.runePool ? [item.runePool] : []))];
+// drawPools is the pools one kind of roll (a key of the rules' draws) takes
+// a modifier from on this item. A socketed rune ("Can roll Marksman
+// modifiers") adds its pool; its modifiers then compete with the base pool by
+// weight. item.runePools is set from the item's sockets; item.runePool is the
+// single rune of drafts saved before sockets.
+export const drawPools = (item, use) => [...new Set(craftRules.draws[use].flatMap(pool =>
+  pool === 'rune' ? item.runePools || (item.runePool ? [item.runePool] : []) : [pool]))];
+export const rollPools = item => drawPools(item, 'orb');
 // The pools the hand-picking list shows for a modifier source: the base
-// source also lists what a socketed rune lets roll, any other source only
-// itself.
-export const listedPools = (item, source) => source === 'normal' ? rollPools(item) : [source];
+// source also lists what a socketed rune lets roll, the Desecrated source
+// everything a Desecrated modifier can become (its own modifiers first), any
+// other source only itself.
+export function listedPools(item, source) {
+  if (source === 'normal') return rollPools(item);
+  if (source !== 'desecrated') return [source];
+  return [...new Set(['desecrated', ...drawPools(item, 'desecrate')])];
+}
 /** The list's rows of one side, a group per pool and modifier family, the pools in the order given. */
 export function familyGroups(rows, pools) {
   const groups = new Map();

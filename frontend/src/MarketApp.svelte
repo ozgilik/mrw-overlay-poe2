@@ -17,6 +17,8 @@
   import { buildMarketRegex } from './lib/marketRegex'
   import { t } from './lib/i18n.svelte'
   import { followAppLanguage } from './lib/windowLang'
+  import { keepPage } from './lib/pageKeep'
+  import { tabsToKeep } from './lib/pageState'
   import { allOn, buildRequest, categoryFor, choicesFor, classForCategory, isGem, nextSort, searchLabel, searchedStats, statSortKey, type ModChoice, type SortOption, type SortState } from './lib/overlayQuery'
 
   type FilterState = { min?: number; max?: number; option?: string; input?: string }
@@ -48,6 +50,7 @@
   let showAdvanced = $state(true)
   // The market's top tabs: the search itself or the live searches.
   let mode = $state<'search' | 'live' | 'anoint'>('search')
+  let liveSelected = $state('')
   let savedCollapsed = $state(false)
   let library = $state<SearchLibrary>({ folders: [], searches: [] })
   let saveName = $state('')
@@ -58,8 +61,8 @@
 
   // ---- Search tabs ------------------------------------------------------------
   // Each tab is a search of its own. The open tab lives in the variables above;
-  // the others keep a copy of them. Tabs last until the app quits (the window
-  // only hides), as in POE2 Overlay.
+  // the others keep a copy of them. Tabs last until the app quits, as in POE2
+  // Overlay: a page taken out of memory hands them to the next one (keepPage).
   type TabState = {
     item: Item | null; choices: ModChoice[]; statGroups: StatGroupState[]; filters: Record<string, FilterState>
     status: string; sort: SortState; pickedStat: SortOption | null; itemQuery: string
@@ -92,7 +95,7 @@
   const queryNames: QueryNames = {
     filter: (group, id) => catalog?.filters?.find((entry) => entry.id === group)?.filters?.find((entry) => entry.id === id)?.text ?? '',
     option: (group, id, option) => catalog?.filters?.find((entry) => entry.id === group)?.filters?.find((entry) => entry.id === id)?.option?.options?.find((entry) => entry.id === option)?.text ?? '',
-    stat: (id) => statEntries.find((entry) => entry.id === id)?.text ?? '',
+    stat: (id) => statById.get(id)?.text ?? '',
   }
 
   // A search without an item goes by its category, else by its first stat or filter.
@@ -162,6 +165,9 @@
 
   const itemEntries = $derived((catalog?.items ?? []).flatMap((group) => group.entries ?? []))
   const statEntries = $derived((catalog?.stats ?? []).flatMap((group) => group.entries ?? []))
+  // The site lists a tablet's stats twice, in the old wording ("in Area") and
+  // then in the game's present one ("in Map"): the last one is the name.
+  const statById = $derived(new Map(statEntries.map((entry) => [entry.id, entry])))
   const itemSuggestions = $derived.by(() => {
     if (itemQuery.trim().length < 2) return []
     const matches = wordMatcher(itemQuery)
@@ -397,16 +403,37 @@
   }
 
   onMount(() => {
-    Promise.all([AppService.GetTradeCatalog(), AppService.GetMarketSnapshot(), AppService.GetOverlayDraft(), AppService.GetSavedOverlaySearches()]).then(([c, snap, draft, saved]) => {
+    const before = keepPage({
+      busy: () => searchingTab !== 0,
+      save: () => ({
+        tabs: tabsToKeep<TabState, SearchTab>($state.snapshot(tabs) as SearchTab[], activeTab, { label: currentLabel(), saved: captureTab() }),
+        activeTab, nextTabId, nextGroupKey, mode, liveSelected, showAdvanced, savedCollapsed,
+      }),
+    }).then((kept) => {
+      const open = kept?.tabs.find((tab) => tab.id === kept.activeTab)
+      if (!kept || !open?.saved) return
+      restoreTab(open.saved)
+      open.saved = null
+      ;({ tabs, activeTab, nextTabId, nextGroupKey, mode, liveSelected, showAdvanced, savedCollapsed } = kept)
+    })
+    const loaded = Promise.all([AppService.GetTradeCatalog(), AppService.GetSavedOverlaySearches(), before]).then(([c, saved]) => {
       catalog = c
       if (saved) library = saved
-      openFromOverlay(snap, draft)
     }).catch((e) => (error = String(e)))
     // The market follows the price check only when it is sent here (▣), not
-    // on every Alt+E: each item sent over opens a tab of its own.
+    // on every Alt+E: each item sent over opens a tab of its own. The first
+    // may be sent while this page still loads its lists.
     const offQuery = Events.On('overlay-query', async (event) => {
+      await loaded
       const snap = await AppService.GetMarketSnapshot()
       openFromOverlay(snap, event.data as EvaluateRequest)
+    })
+    // A search of a shared farm, filled in like a saved one.
+    const offSearch = Events.On('market-search', async (event) => {
+      await loaded
+      const { name, query } = event.data as { name: string; query: EvaluateRequest }
+      mode = 'search'
+      openInTab('farm:' + JSON.stringify(query), () => fillSaved({ id: '', name, query, createdAt: '' }))
     })
     const offLang = followAppLanguage()
     const openTrade = (event: Event) => AppService.OpenTradePage((event as CustomEvent<string>).detail)
@@ -415,7 +442,7 @@
     const offCatalog = Events.On('trade-catalog', () => {
       AppService.GetTradeCatalog().then((c) => (catalog = c)).catch(() => {})
     })
-    return () => { offQuery(); offLang(); offCatalog(); window.removeEventListener('open-trade', openTrade) }
+    return () => { offQuery(); offSearch(); offLang(); offCatalog(); window.removeEventListener('open-trade', openTrade) }
   })
 
   function openFromOverlay(snap: Snapshot, draft?: EvaluateRequest) {
@@ -458,7 +485,7 @@
         if (!choice) {
           // A stat the item line does not name itself, such as the local or
           // global twin in a count group: it gets a row of its own.
-          const stat = statEntries.find((entry) => entry.id === selected.id)
+          const stat = statById.get(selected.id)
           if (!stat) continue
           choice = { selected: true, mod: { key: `draft-${selected.id}-${choices.length}`, statId: stat.id, text: stat.text, type: stat.type, affix: '', name: '', tier: 0, values: [], selected: true } }
           choices = [...choices, choice]
@@ -814,7 +841,7 @@
       mirrored: query.filters?.some((filter) => filter.group === 'misc_filters' && filter.id === 'mirrored' && filter.option === 'true') ?? false,
       properties: [],
       mods: selected.map((stat, index) => {
-        const catalogStat = statEntries.find((entry) => entry.id === stat.id)
+        const catalogStat = statById.get(stat.id)
         return {
           key: `saved-${index}-${stat.id}`, statId: stat.id,
           text: catalogStat?.text ?? stat.id, type: catalogStat?.type ?? 'explicit',
@@ -841,7 +868,7 @@
       const values = (mod.description.match(/[+-]?\d+(?:\.\d+)?/g) ?? []).map(Number)
       // GGG names a "reduced" line by its "increased" stat: the roll is then
       // searched as a negative maximum, the way the price check does it.
-      const catalogText = statEntries.find((entry) => entry.id === mod.statId)?.text ?? ''
+      const catalogText = statById.get(mod.statId)?.text ?? ''
       const negated = /\b(reduced|less)\b/i.test(mod.description) && /\b(increased|more)\b/i.test(catalogText)
       const signed = negated ? values.map((v) => -Math.abs(v)) : values
       // Two affixes of one stat (a hybrid's 41% and a plain 74% increased
@@ -1003,7 +1030,7 @@
     {#if mode === 'live'}
       <section class="live-pane">
         {@render modeTabs()}
-        <LiveSearch {library} />
+        <LiveSearch {library} bind:selected={liveSelected} />
       </section>
     {:else if mode === 'anoint'}
       <section class="live-pane">

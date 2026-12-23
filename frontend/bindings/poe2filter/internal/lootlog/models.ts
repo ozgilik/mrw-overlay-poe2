@@ -48,8 +48,9 @@ export interface Run {
 
     /**
      * Exp and Gold are the experience and gold after the run less before it,
-     * when both reads have them. A death's experience loss and gold spent
-     * between the reads count against them, so either may be negative.
+     * when both reads have them. A death's experience loss counts against it,
+     * so Exp may be negative; gold gone down was spent, and what the map
+     * brought is then not known.
      */
     "exp"?: number | null;
     "gold"?: number | null;
@@ -60,6 +61,12 @@ export interface Run {
  */
 export interface Total {
     "maps": number;
+
+    /**
+     * Read counts the maps ValueEx tells of: those between a read of the
+     * inventory before and one after. An average by map is over these.
+     */
+    "read"?: number;
     "valueEx": number;
 
     /**

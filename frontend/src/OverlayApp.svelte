@@ -20,6 +20,8 @@
   import { followAppLanguage } from './lib/windowLang'
   import { needsUniqueSelection, onlyUnique, uniquesOnBase } from './lib/unidentifiedUnique'
   import { aboveNormalQuality, applyPreset, isCraftBase, presetsFor, startFor, searchesBase, searchesRequirement, type PricePreset } from './lib/pricePreset'
+  import { itemFeed } from './lib/itemFeed'
+  import { keyName } from './lib/hotkey'
   import { searchedStats, allOn, modifiableFilters, buildRequest, categoryFor, choicesFor, isGem, propertyFiltersFor, resetChoiceRanges, resetPropertyRanges, type ItemToggles, type ModChoice, type PropertyFilter } from './lib/overlayQuery'
 
   let item = $state<Item | null>(null)
@@ -239,16 +241,21 @@
   }
 
   onMount(() => {
+    const items = itemFeed<Snapshot>(accept)
     Promise.all([AppService.GetTradeCatalog(), AppService.GetOverlaySnapshot(), AppService.GetOverlaySettings()]).then(([loadedCatalog, snap, settings]) => {
       priceStart = settings?.price_start ?? {}
       catalog = loadedCatalog
-      accept(snap)
-    }).catch((e) => (error = cleanError(e)))
-    const off = Events.On('overlay-item', (event) => accept(event.data as Snapshot))
+      items.load(snap)
+    }).catch(async (e) => {
+      // Without the lists the item is still shown.
+      try { items.load(await AppService.GetOverlaySnapshot()) } catch { /* the error below says why */ }
+      error = cleanError(e)
+    })
+    const off = Events.On('overlay-item', (event) => items.sent(event.data as Snapshot))
     const offStart = Events.On('price-start', (event) => (priceStart = (event.data as typeof priceStart) ?? {}))
     const offLang = followAppLanguage()
     followBuildStatus()
-    AppService.GetOverlaySettings().then((s) => { if (s?.hotkey) hotkey = s.hotkey }).catch(() => {})
+    AppService.GetOverlaySettings().then((s) => { hotkey = keyName(s?.hotkey, hotkey) }).catch(() => {})
     const openTrade = (event: Event) => AppService.OpenTradePage((event as CustomEvent<string>).detail)
     window.addEventListener('open-trade', openTrade)
     // The trade site's lists are fetched again while the app stays open.

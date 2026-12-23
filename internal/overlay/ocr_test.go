@@ -224,3 +224,43 @@ func TestUnrotatePutsBoxesBack(t *testing.T) {
 		t.Fatalf("right %v, want about 534.6", got)
 	}
 }
+
+// A row read in a copy turned by 8° comes back level and with its own size:
+// the label beside it is placed by that box, the rows of two reads are matched
+// by it, and a second read of the row is cut out by it.
+func TestUnrotatePutsALineSizeBack(t *testing.T) {
+	// A 550 by 34 line, as the upright box around it in the turned copy.
+	rad := 8 * math.Pi / 180
+	W := 550*math.Cos(rad) + 34*math.Sin(rad)
+	H := 550*math.Sin(rad) + 34*math.Cos(rad)
+	if H < 110 {
+		t.Fatalf("the box in the copy is %v tall", H)
+	}
+	lines := []OcrLine{{Text: "1x Thaumaturgic Flux (Level 18)", X: 795 - W/2, Y: 342.5 - H/2, W: W, H: H, TextRight: 795 + W/2}}
+	unrotate(lines, 8, 1344, 1080)
+	if l := lines[0]; math.Abs(l.H-34) > 0.5 || math.Abs(l.W-550) > 0.5 {
+		t.Fatalf("box %vx%v, want 550x34", l.W, l.H)
+	}
+	// The centre (795, 342.5) turned by 8° around (1344, 1080).
+	if l := lines[0]; math.Abs(l.X+l.W/2-902.98) > 0.5 || math.Abs(l.Y+l.H/2-273.27) > 0.5 {
+		t.Fatalf("centre %v, %v", l.X+l.W/2, l.Y+l.H/2)
+	}
+}
+
+// As measured on a capture: at 1.5° the rows come out up to 10 px taller than
+// the 30 to 39 they are, the wider the more. Turned back they are in range.
+func TestLevelSizeOnMeasuredRows(t *testing.T) {
+	rad := 1.5 * math.Pi / 180
+	for _, box := range [][2]float64{{546, 40}, {536, 41}, {222, 38}, {251, 43}, {355, 37}, {226, 38}, {313, 39}, {241, 39}} {
+		if _, h := levelSize(box[0], box[1], rad); h < 24 || h > 40 {
+			t.Fatalf("%v wide, %v tall in the copy: %v", box[0], box[1], h)
+		}
+	}
+	// No slant, no change; a slant no level text has, none either.
+	if w, h := levelSize(400, 36, 0); w != 400 || h != 36 {
+		t.Fatalf("level: %v x %v", w, h)
+	}
+	if w, h := levelSize(400, 36, 40*math.Pi/180); w != 400 || h != 36 {
+		t.Fatalf("40°: %v x %v", w, h)
+	}
+}

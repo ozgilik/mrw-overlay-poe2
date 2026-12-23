@@ -12,6 +12,7 @@ export type {
     GemSpec,
     ItemInfo,
     ItemLine,
+    ItemProp,
     Requirement,
     SkillGroup,
     SlotComparison,

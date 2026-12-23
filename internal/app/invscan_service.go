@@ -76,13 +76,12 @@ type InvScanView struct {
 }
 
 type invScanState struct {
-	mu       sync.Mutex
-	icons    []invscan.Icon
-	loading  bool
-	matchers map[int]*invscan.Matcher
-	view     InvScanView
-	timer    *time.Timer
-	busy     bool
+	mu      sync.Mutex
+	icons   *invscan.Templates // nil until the item icons are loaded
+	loading bool
+	view    InvScanView
+	timer   *time.Timer
+	busy    bool
 	// doubtsKept are the doubtful cells whose pictures the last read kept.
 	doubtsKept map[string]bool
 }
@@ -115,7 +114,7 @@ func (s *AppService) loadInvScanIcons() {
 // the stash's price labels read the same icons.
 func (s *AppService) loadScanIcons() {
 	s.invScan.mu.Lock()
-	if s.invScan.loading || len(s.invScan.icons) > 0 {
+	if s.invScan.loading || s.invScan.icons != nil {
 		s.invScan.mu.Unlock()
 		return
 	}
@@ -144,26 +143,24 @@ func (s *AppService) loadScanIcons() {
 		if err != nil {
 			log.Printf("inventory scan: icons: %v", err)
 		}
+		if len(icons) == 0 {
+			return
+		}
+		templates := invscan.NewTemplates(icons)
 		s.invScan.mu.Lock()
-		s.invScan.icons = icons
-		s.invScan.matchers = map[int]*invscan.Matcher{}
+		s.invScan.icons = templates
 		s.invScan.mu.Unlock()
 	}()
 }
 
-// matcher is the icon matcher for cells of the given side.
+// invScanMatcher is the icon matcher for cells of the given side.
 func (s *AppService) invScanMatcher(cell int) *invscan.Matcher {
 	s.invScan.mu.Lock()
 	defer s.invScan.mu.Unlock()
-	if len(s.invScan.icons) == 0 {
+	if s.invScan.icons == nil {
 		return nil
 	}
-	if m, ok := s.invScan.matchers[cell]; ok {
-		return m
-	}
-	m := invscan.NewMatcher(s.invScan.icons, cell)
-	s.invScan.matchers[cell] = m
-	return m
+	return s.invScan.icons.Matcher(cell)
 }
 
 // captureInventory reads the inventory off the screen once and shows its
@@ -243,7 +240,9 @@ func (s *AppService) captureInventory() {
 		read = s.expOf(img, client.Dx(), client.Dy())
 	}
 	if readGold {
-		read.gold = goldOf(img, invscan.GoldRect(g), client.Dy())
+		if read.gold = goldOf(img, invscan.GoldRect(g), client.Dy()); read.gold == nil {
+			log.Print("inventory scan: gold not read")
+		}
 	}
 	s.recordInventory(&view, read)
 	s.showInvScan(view, client)
@@ -276,13 +275,13 @@ func (s *AppService) expOf(img *image.RGBA, w, h int) readout {
 	return readout{}
 }
 
-// goldOf reads the gold off the part r of a picture, from a game client
+// goldOf reads the gold off box (a GoldRect) of a picture, from a game client
 // height pixels high.
-func goldOf(img *image.RGBA, r image.Rectangle, height int) *int64 {
-	if gold, ok := overlay.ReadGold(img, r, height); ok {
+func goldOf(img *image.RGBA, box image.Rectangle, height int) *int64 {
+	coins, figure := invscan.GoldParts(box)
+	if gold, ok := overlay.ReadGold(img, coins, figure, height); ok {
 		return &gold
 	}
-	log.Print("inventory scan: gold not read")
 	return nil
 }
 
@@ -429,10 +428,19 @@ func (s *AppService) showInvScan(view InvScanView, client image.Rectangle) {
 	seq := view.Seq
 	s.invScan.timer = time.AfterFunc(showFor, func() { s.hideInvScan(seq) })
 	s.invScan.mu.Unlock()
-	s.app.Event.Emit("invscan-view", view)
-	showOver(s.invScanWindow, client)
-	giveFocusBack(s.invScanWindow)
-	go s.hideInvScanOnClick(seq)
+	tell("invscan-view", view, s.invScanWindow)
+	made := s.pages.isReady(s.invScanWindow)
+	s.pages.with(s.invScanWindow, func() {
+		s.invScan.mu.Lock()
+		current := s.invScan.view.Seq == seq
+		s.invScan.mu.Unlock()
+		if !made && (!current || !s.stillInGame()) {
+			return // read again, or the game left, while the window was being made
+		}
+		showOver(s.invScanWindow, client)
+		giveFocusBack(s.invScanWindow)
+		go s.hideInvScanOnClick(seq)
+	})
 }
 
 func (s *AppService) hideInvScan(seq int) {

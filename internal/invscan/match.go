@@ -70,29 +70,15 @@ const (
 	coarseScale = 0.95
 )
 
-// Matcher tells which icon a cell shows. It keeps the icons at the sizes it
-// needs; one matcher serves one cell size.
+// Matcher tells which icon a cell shows. One matcher serves one cell size,
+// and is only that size and the templates it shares with the others.
 type Matcher struct {
-	icons  []Icon
-	src    []Img // icons as loaded
-	cell   int
-	coarse []Img
-
-	mu   sync.Mutex
-	fine map[[2]int]Img // icon index, size
+	*Templates
+	cell int
 }
 
 // NewMatcher prepares the icons for cells of the given side in pixels.
-func NewMatcher(icons []Icon, cell int) *Matcher {
-	m := &Matcher{icons: icons, cell: cell, fine: map[[2]int]Img{}}
-	n := int(coarseCell * coarseScale)
-	for _, ic := range icons {
-		src := fromIcon(ic.Image)
-		m.src = append(m.src, src)
-		m.coarse = append(m.coarse, fit(src, n))
-	}
-	return m
-}
+func NewMatcher(icons []Icon, cell int) *Matcher { return NewTemplates(icons).Matcher(cell) }
 
 // fit scales an icon's frame into an n×n template, keeping its aspect
 // (centred), and masks the corners where the game writes numbers: the stack
@@ -134,20 +120,6 @@ func maskCorners(mask []float32, n int) {
 func numberCorner(x, y, n int) bool {
 	fy, fx := float64(y)/float64(n), float64(x)/float64(n)
 	return (fy < 0.30 && fx < 0.45) || (fy >= 0.72 && fx >= 0.62)
-}
-
-func (m *Matcher) fineTemplate(i, n int) Img {
-	m.mu.Lock()
-	t, ok := m.fine[[2]int{i, n}]
-	m.mu.Unlock()
-	if ok {
-		return t
-	}
-	t = fit(m.src[i], n)
-	m.mu.Lock()
-	m.fine[[2]int{i, n}] = t
-	m.mu.Unlock()
-	return t
 }
 
 // Pad is how much wider than a cell to cut each side of it: the grid is
@@ -199,7 +171,7 @@ func (m *Matcher) classify(cell Img, score, ground float64) Result {
 			if n > cell.W || n > cell.H {
 				continue
 			}
-			t := m.fineTemplate(c.i, n)
+			t := m.at(c.i, n)
 			x0, y0 := int(cx-float64(n)/2+0.5), int(cy-float64(n)/2+0.5)
 			s, at := nccIn(cell, t, image.Rect(x0-fineReach, y0-fineReach, x0+fineReach+1, y0+fineReach+1))
 			if s > best.shape {

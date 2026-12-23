@@ -29,6 +29,46 @@ func TestOverlayIsOffUntilEnabled(t *testing.T) {
 	}
 }
 
+// A shortcut the player took away stays away; one the file does not know yet
+// has its default.
+func TestClearedShortcutsStayCleared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "overlay.json")
+	s := DefaultSettings()
+	s.Enabled = true
+	s.Hotkey, s.MarketHotkey, s.CraftHotkey, s.HideHotkey, s.PanelHotkey, s.BuildHotkey, s.TrackerHotkey = "", "", " ", "", "", "", ""
+	s.Commands[0].Hotkey = ""
+	if err := SaveSettings(path, s); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadSettings(path)
+	for name, key := range map[string]string{"price check": got.Hotkey, "market": got.MarketHotkey, "craft": got.CraftHotkey, "hide": got.HideHotkey,
+		"panel": got.PanelHotkey, "build": got.BuildHotkey, "tracker": got.TrackerHotkey, "/hideout": got.Commands[0].Hotkey} {
+		if key != "" {
+			t.Errorf("%s: %q is back", name, key)
+		}
+	}
+	if err := got.DistinctHotkeys(); err != nil {
+		t.Errorf("several cleared shortcuts: %v", err)
+	}
+	if got.ExpeditionHotkey != "Alt+Q" || len(got.ChatCommands()) != 3 {
+		t.Errorf("the others changed: %q, %v", got.ExpeditionHotkey, got.ChatCommands())
+	}
+
+	if err := os.WriteFile(path, []byte(`{"enabled":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSettings(path); got.Hotkey != "Alt+E" || got.MarketHotkey != "Alt+M" || got.CraftHotkey != "Alt+F" || got.HideHotkey != "Alt+H" || got.PanelHotkey != "F9" {
+		t.Errorf("a file without them: %+v", got)
+	}
+	// Alt+H given to a command by a player whose file has no hide shortcut.
+	if err := os.WriteFile(path, []byte(`{"enabled":true,"chat_commands":[{"hotkey":"alt+h","text":"/hideout"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSettings(path); got.HideHotkey != "" || got.DistinctHotkeys() != nil {
+		t.Errorf("taken Alt+H kept: %q", got.HideHotkey)
+	}
+}
+
 func TestChatCommandShortcuts(t *testing.T) {
 	var old Settings // an overlay.json from before the chat commands
 	old.Normalize()
@@ -53,8 +93,8 @@ func TestChatCommandShortcuts(t *testing.T) {
 	if got := half.ChatCommands(); len(got) != 1 || got[0].Text != "@{last} sold" {
 		t.Fatalf("ready commands: %v", got)
 	}
-	if old.PanelHotkey != "F9" {
-		t.Fatalf("panel shortcut: %q", old.PanelHotkey)
+	if got := LoadSettings(filepath.Join(t.TempDir(), "none.json")).PanelHotkey; got != "F9" {
+		t.Fatalf("panel shortcut: %q", got)
 	}
 	s := DefaultSettings()
 	if err := s.DistinctHotkeys(); err != nil {

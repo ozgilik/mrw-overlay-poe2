@@ -359,10 +359,37 @@ type evaluatedModLine struct {
 	} `json:"mods"`
 }
 
-// modMagnitude is the roll range of one number of an affix.
+// modMagnitude is the roll range of one number of an affix. GGG sends the
+// bounds as text and leaves them empty on a line that does not roll (the
+// enchant of a corrupted Headhunter: "min":"", "max":""); a bound that is not
+// a number reads as no range, it does not fail the fetch.
 type modMagnitude struct {
-	Min json.Number `json:"min"`
-	Max json.Number `json:"max"`
+	Min json.Number
+	Max json.Number
+}
+
+func (m *modMagnitude) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Min interface{} `json:"min"`
+		Max interface{} `json:"max"`
+	}
+	if json.Unmarshal(data, &raw) == nil {
+		m.Min, m.Max = rollBound(raw.Min), rollBound(raw.Max)
+	}
+	return nil
+}
+
+func rollBound(v interface{}) json.Number {
+	switch v := v.(type) {
+	case string:
+		s := strings.TrimSpace(v)
+		if _, err := strconv.ParseFloat(s, 64); err == nil {
+			return json.Number(s)
+		}
+	case float64:
+		return json.Number(strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	return ""
 }
 
 // search runs a request's query and returns GGG's search id and first result

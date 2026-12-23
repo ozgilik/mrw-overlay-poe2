@@ -8,8 +8,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-
 	"poe2filter/internal/expeditionhistory"
 	"poe2filter/internal/overlay"
 )
@@ -141,7 +139,7 @@ func (s *AppService) SetExpeditionStrip(on bool) (ExpeditionHistoryView, error) 
 
 func (s *AppService) expeditionChanged() {
 	if s.app != nil {
-		s.app.Event.Emit("expedition-history", s.GetExpeditionHistory())
+		tell("expedition-history", s.GetExpeditionHistory(), s.expeditionStripWindow, s.trackerWindow)
 	}
 	s.syncExpeditionStrip()
 }
@@ -190,7 +188,7 @@ func (s *AppService) syncExpeditionStrip() {
 		return
 	}
 	client, ok := overlay.GameClient()
-	if !ok {
+	if !ok || !s.pages.open(w, s.syncExpeditionStrip) {
 		return
 	}
 	showOver(w, s.expeditionStripRect(client))
@@ -204,7 +202,7 @@ func (s *AppService) syncExpeditionStrip() {
 // other windows. A visible one is only moved: shown again, Wails would
 // activate it, and raised again, a box updated every second would cover
 // the price check opened over it.
-func showOver(w application.Window, r image.Rectangle) {
+func showOver(w *page, r image.Rectangle) {
 	hwnd := winHandle(w)
 	if w.IsVisible() {
 		overlay.MoveTo(hwnd, r)
@@ -220,7 +218,7 @@ func showOver(w application.Window, r image.Rectangle) {
 // giveFocusBack returns the focus to the game should Windows have given it
 // to box, a window made not to take it. Any other window keeps the focus:
 // the price check opened by a hotkey closes when it loses it.
-func giveFocusBack(box application.Window) {
+func giveFocusBack(box *page) {
 	if overlay.ForegroundWindow() == winHandle(box) {
 		overlay.FocusGame()
 	}
@@ -254,8 +252,13 @@ func (s *AppService) PlaceExpeditionStrip() string {
 		return PlaceNoGame
 	}
 	s.expeditionPlacing.Store(true)
-	w.SetIgnoreMouseEvents(false)
-	showOver(w, s.expeditionStripRect(client))
+	s.pages.with(w, func() {
+		if !s.expeditionPlacing.Load() {
+			return // ended while the window was being made
+		}
+		w.SetIgnoreMouseEvents(false)
+		showOver(w, s.expeditionStripRect(client))
+	})
 	s.expeditionChanged()
 	return PlaceOK
 }

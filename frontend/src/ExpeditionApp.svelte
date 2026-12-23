@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Price labels laid over the game beside Expedition's Runeshape
-  // Combinations panel. The window covers the game's client area and lets
-  // clicks through; positions come in the game's physical pixels.
+  // Labels laid over the game: prices in a frame beside Expedition's
+  // Runeshape Combinations panel, tiers beside the Well of Souls' options,
+  // prices on a stash tab's slots. The window covers the game's client area
+  // and lets clicks through; positions come in the game's physical pixels.
   import { onMount } from 'svelte'
   import { Events } from '@wailsio/runtime'
   import { AppService } from '../bindings/poe2filter/internal/app'
@@ -9,6 +10,7 @@
   import { t } from './lib/i18n.svelte'
   import { followAppLanguage } from './lib/windowLang'
   import { money } from './lib/format'
+  import { boardLayout, type Board } from './lib/labelBoard'
   import RitualBoard from './lib/RitualBoard.svelte'
 
   let view = $state<ExpeditionView | null>(null)
@@ -49,20 +51,37 @@
     }
   })
 
-  // Each label also names what was read (the matched item, or the raw text
-  // when none matched), so a misread shows and players can report it.
-  const SHOW_READ_NAME = true
-
-  // A reward's worth; with its count unread, the price of one.
-  function price(row: ExpeditionPrice) {
-    let text = row.pending ? '…' : '?'
-    if (row.valueEx && view) {
-      const amount = money(row.valueEx, view.divineEx)
-      text = row.countKnown ? amount : t('expedition.each', amount)
-    }
-    if (SHOW_READ_NAME) text += ` · ${row.name && row.countKnown && row.count > 1 ? `${row.count}× ` : ''}${row.display || row.name || row.text}`
-    return text
+  // What a reward is worth; with its count unread, the price of one.
+  function amount(row: ExpeditionPrice) {
+    if (!row.valueEx || !view) return row.pending ? '…' : '?'
+    const value = money(row.valueEx, view.divineEx)
+    return row.countKnown ? value : t('expedition.each', value)
   }
+  // The label also names what was read (the matched item, or the raw text
+  // when none matched), so a misread shows and players can report it.
+  function named(row: ExpeditionPrice) { return row.display || row.name || row.text }
+  function counted(row: ExpeditionPrice) { return row.name && row.countKnown && row.count > 1 ? `${row.count}×` : '' }
+
+  // The game's client area: the label window covers it, so before a read
+  // says its size the window's own stands in.
+  const gameW = $derived(view?.gameW || window.innerWidth * dpr)
+  const gameH = $derived(view?.gameH || window.innerHeight * dpr)
+
+  // The rewards' labels: a column right of the panel, each level with its
+  // reward's text. The panel's own frame ends 0.044 of the game's height past
+  // where the rewards' text ends (95 px at 2160, in both of the panel's
+  // layouts), so 0.047 puts the labels clear of it.
+  const runes = $derived(view?.rows ?? [])
+  const runeBoard = $derived(boardLayout({
+    centres: runes.map((r) => r.y + r.h / 2),
+    panelRight: view?.panelRight ?? 0, gameW, gameH, dpr, gap: 0.047,
+  }))
+  // The reward worth the most, marked when there is a choice to make.
+  const best = $derived.by(() => {
+    let top = -1
+    runes.forEach((r, i) => { if (r.valueEx > 0 && (top < 0 || r.valueEx > runes[top].valueEx)) top = i })
+    return runes.filter((r) => r.valueEx > 0).length > 1 ? top : -1
+  })
 
   // A stash slot's label: what one of the item is worth, and beside it the
   // stack's worth when the stack was read for sure.
@@ -81,15 +100,19 @@
     wellEmpty: 'expedition.wellEmpty',
   }
 
-  // A Well of Souls option's tier as the craft window numbers it, with the
-  // tier's range: "T3 · 41–53", "T8" for a fixed value, a span when the
-  // item's kind is not known ("T2–T6"), or the Abyss lord of a lord modifier.
+  // A Well of Souls option's tier as the craft window numbers it ("T3", a
+  // span when the item's kind is not known, "T2–T6", or the Abyss lord of a
+  // lord modifier), and beside it the tier's range ("41–53"; none for a fixed
+  // value).
   function tier(o: WellLabel) {
-    if (!o.found) return '?'
-    if (!o.tierHi) return `? · ${t('expedition.wellNoTier')}`
-    const range = o.max && o.max !== o.min ? ` · ${o.min}–${o.max}` : ''
-    if (o.lord) return `${o.lord}${range}`
-    return `${o.tierLo === o.tierHi ? `T${o.tierLo}` : `T${o.tierLo}–T${o.tierHi}`}${range}`
+    if (!o.found || !o.tierHi) return '?'
+    if (o.lord) return o.lord
+    return o.tierLo === o.tierHi ? `T${o.tierLo}` : `T${o.tierLo}–T${o.tierHi}`
+  }
+  function range(o: WellLabel) {
+    if (!o.found) return ''
+    if (!o.tierHi) return t('expedition.wellNoTier')
+    return o.max && o.max !== o.min ? `${o.min}–${o.max}` : ''
   }
   // Colour by how good the tier is: the best, the top third of the group's
   // tiers, the rest (ofLo is the number of the group's lowest tier).
@@ -99,42 +122,65 @@
     if (o.tierHi === 1) return 'best'
     return o.tierHi <= Math.ceil(o.ofLo / 3) ? 'good' : 'low'
   }
+
+  // The tiers' labels, just right of the options' panel.
+  const well = $derived(view?.well ?? [])
+  const wellBoard = $derived(boardLayout({
+    centres: well.map((o) => o.y + o.h / 2),
+    panelRight: view?.panelRight ?? 0, gameW, gameH, dpr, gap: 0.006,
+  }))
+  const rowsOf = (board: Board) => board.heights.map((h) => `${h}px`).join(' ')
+  const bottomOf = (board: Board) => board.top + board.heights.reduce((sum, h) => sum + h, 0)
 </script>
 
 {#if view}
-  {#each view.rows ?? [] as row}
+  {#if runeBoard}
     <div
-      class="label"
-      class:below={row.below}
-      class:unknown={!row.valueEx}
-      style:left="{(view.panelRight + row.h * 0.6) / dpr}px"
-      style:top="{(row.y + row.h / 2) / dpr}px"
-      style:font-size="{Math.max(12, (row.h / dpr) * 0.62)}px"
-      style:background={row.bg || undefined}
-      style:color={row.color || undefined}
-      style:border-color={row.border || undefined}
-    >{price(row)}</div>
-  {/each}
-  <!-- One column just right of the options' panel, each label level with
-       its option. Sized by one line, so a wrapped option's is not larger:
-       the line read is as tall as the game's capitals, and the label's
-       capitals are about 0.73 of its font size, so 1.3 lines match them. -->
-  {#each view.well ?? [] as option}
+      class="board"
+      style:left="{runeBoard.left}px"
+      style:top="{runeBoard.top}px"
+      style:font-size="{runeBoard.font}px"
+      style:grid-template-rows={rowsOf(runeBoard)}
+    >
+      {#each runes as row, i}
+        <div class="row" class:below={row.below} class:unknown={!row.valueEx} class:best={i === best}>
+          <span class="worth">
+            <span
+              class="chip"
+              class:styled={!!(row.bg || row.border)}
+              style:background={row.bg || undefined}
+              style:color={row.color || undefined}
+              style:border-color={row.border || undefined}
+            >{amount(row)}</span>
+          </span>
+          <span class="what">{#if counted(row)}<span class="count">{counted(row)}</span>{/if}{named(row)}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  {#if wellBoard}
     <div
-      class="label well {grade(option)}"
-      style:left="{(view.panelRight + option.lineH * 0.4) / dpr}px"
-      style:top="{(option.y + option.h / 2) / dpr}px"
-      style:font-size="{Math.max(12, (option.lineH / dpr) * 1.3)}px"
-    >{tier(option)}</div>
-  {/each}
-  {#if view.wellSpan && view.well?.length}
-    {@const last = view.well[view.well.length - 1]}
-    <div
-      class="label hint"
-      style:left="{(view.panelRight + last.lineH * 0.4) / dpr}px"
-      style:top="{(last.y + last.h / 2 + last.lineH * 1.6) / dpr}px"
-      style:font-size="{Math.max(12, (last.lineH / dpr) * 0.8)}px"
-    >{t('expedition.wellSpan')}</div>
+      class="board"
+      style:left="{wellBoard.left}px"
+      style:top="{wellBoard.top}px"
+      style:font-size="{wellBoard.font}px"
+      style:grid-template-rows={rowsOf(wellBoard)}
+    >
+      {#each well as option}
+        <div class="row g-{grade(option)}">
+          <span class="worth"><span class="chip tier">{tier(option)}</span></span>
+          <span class="what">{range(option)}</span>
+        </div>
+      {/each}
+    </div>
+    {#if view.wellSpan}
+      <div
+        class="note hint"
+        style:left="{wellBoard.left}px"
+        style:top="{bottomOf(wellBoard) + wellBoard.font * 0.5}px"
+        style:font-size="{Math.max(12, wellBoard.font * 0.72)}px"
+      >{t('expedition.wellSpan')}</div>
+    {/if}
   {/if}
   <!-- A stash slot: the price of one along its bottom, where the game writes
        nothing but a tier in the right corner; the stack's worth top right,
@@ -163,30 +209,118 @@
     <RitualBoard ritual={view.ritual} divineEx={view.divineEx} />
   {/if}
   {#if view.message}
-    <div class="label message">{t(messages[view.message] ?? 'expedition.error')}</div>
+    <div class="note message">{t(messages[view.message] ?? 'expedition.error')}</div>
   {/if}
 {/if}
 
 <style>
-  .label {
-    position: fixed;
-    transform: translateY(-50%);
-    padding: 0.15em 0.6em;
-    border: 1px solid color-mix(in srgb, var(--ui-line-strong, #555042) 80%, transparent);
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--ui-sunk, #111310) 88%, transparent);
-    color: var(--ui-gold-bright, #e2d6b8);
+  /* A label is a plate dark enough to read over anything the game draws
+     behind it, with a gold line around and a dark one outside. */
+  .row, .note {
+    border: 1px solid color-mix(in srgb, var(--ui-gold-dim, #6a6047) 90%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--ui-sunk, #0a0c0e) 92%, transparent);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.75),
+      inset 0 0 0 1px color-mix(in srgb, var(--ui-gold-bright, #e2d4ae) 7%, transparent),
+      0 3px 12px rgba(0, 0, 0, 0.55);
+    color: var(--ui-text, #dcdcd8);
     font-weight: 600;
     line-height: 1.35;
+  }
+  .note { position: fixed; }
+  /* The column: a row for each row of the game's panel, as tall as the way
+     to the next one. */
+  .board {
+    position: fixed;
+    display: grid;
+    grid-template-columns: auto auto;
     white-space: nowrap;
   }
-  .below { opacity: 0.5; }
+  /* A plate stands in the middle of its row, as slim as a line of text needs.
+     It spans both columns and shares them with the others: every plate is as
+     wide as the widest, every worth ends at one line and every name starts at
+     one. */
+  .row {
+    position: relative;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: stretch;
+    align-self: center;
+    box-sizing: border-box;
+    height: 2.4em;
+    max-height: 100%;
+    overflow: hidden;
+  }
+  .worth, .what { display: flex; align-items: center; min-width: 0; }
+  .worth {
+    justify-content: flex-end;
+    padding: 0 0.6em 0 0.75em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-gold-bright, #e2d4ae);
+  }
+  .what {
+    padding: 0 0.9em 0 0.65em;
+    border-left: 1px solid color-mix(in srgb, var(--ui-line-strong, #4a525b) 45%, transparent);
+  }
+  .what:empty { padding: 0; border-left: 0; }
+  .count { margin-right: 0.4em; color: var(--ui-gold, #c2ae7e); }
+  /* The worth in the loot filter's colours for an item of that worth. */
+  .chip.styled {
+    padding: 0.05em 0.5em;
+    border: 1px solid transparent;
+    border-radius: 3px;
+  }
+  /* Under the filter's threshold: quieter, and still plain to read. */
+  .row.below .worth, .row.below .what, .row.unknown .worth { color: var(--ui-text-2, #a9afb6); }
+  .row.below .count { color: inherit; }
+  .row.best { background: linear-gradient(90deg, color-mix(in srgb, var(--ui-gold, #c2ae7e) 20%, transparent), transparent 85%); }
+  .row.best::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--ui-gold-bright, #e2d4ae);
+  }
+  .row.best .worth, .row.best .what { color: var(--ui-gold-bright, #e2d4ae); }
+
+  .tier { font-weight: 700; }
+  .row.g-best { background: linear-gradient(90deg, rgba(242, 212, 107, 0.2), transparent 85%); }
+  .row.g-best .tier { color: #f2d46b; }
+  .row.g-good .tier { color: #cfe7a8; }
+  .row.g-lord .tier { color: #9fe07a; }
+  .row.g-low .tier, .row.g-low .what, .row.g-unknown .tier, .row.g-unknown .what { color: var(--ui-text-2, #a9afb6); }
+  .row.g-best::before, .row.g-lord::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: #f2d46b;
+  }
+  .row.g-lord::before { background: #4f8a35; }
+
+  .note { padding: 0.35em 0.8em; }
+  .hint {
+    max-width: 24em;
+    font-weight: 500;
+    color: var(--ui-text-2, #a9afb6);
+  }
+  .message {
+    left: 2vw;
+    top: 12vh;
+    font-size: 15px;
+    color: var(--ui-gold-bright, #e2d4ae);
+  }
+
   .slot {
     position: fixed;
     font-weight: 700;
     line-height: 1.15;
     white-space: nowrap;
   }
+  .slot.below { opacity: 0.5; }
   .slot span {
     position: absolute;
     padding: 0 0.3em;
@@ -203,22 +337,5 @@
     font-weight: 600;
     color: var(--ui-muted, #b5ad98);
   }
-  .well.best { color: #f2d46b; border-color: #b8963a; }
-  .well.good { color: #cfe7a8; }
-  .well.low { color: var(--ui-muted, #9a9484); }
-  .well.lord { color: #9fe07a; border-color: #4f8a35; }
-  .well.unknown { color: var(--ui-muted, #9a9484); }
-  .hint {
-    font-weight: 500;
-    color: var(--ui-muted, #9a9484);
-    white-space: normal;
-    max-width: 22em;
-  }
-  .unknown { color: var(--ui-muted, #9a9484); }
-  .message {
-    left: 2vw;
-    top: 12vh;
-    transform: none;
-    font-size: 15px;
-  }
+  .slot .unknown { color: var(--ui-muted, #9a9484); }
 </style>

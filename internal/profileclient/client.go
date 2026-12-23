@@ -1,7 +1,6 @@
-// Package profileclient talks to the public profile server
-// (cmd/profilesrv). Every document it downloads goes through
-// publicprofile.Decode, so the app trusts the server no more than the server
-// trusts the app.
+// Package profileclient talks to the public profile server. Every document it
+// downloads goes through publicprofile.Decode or publiccraft.Decode, so the
+// app trusts the server no more than the server trusts the app.
 package profileclient
 
 import (
@@ -19,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"poe2filter/internal/publiccraft"
 	"poe2filter/internal/publicprofile"
 	"poe2filter/internal/session"
 	"poe2filter/internal/useragent"
@@ -27,8 +27,9 @@ import (
 // DefaultBase is the profile server.
 const DefaultBase = "https://profiles.mrwproject.com"
 
-// maxReply bounds what is read from the server.
-const maxReply = publicprofile.MaxBytes + 64<<10
+// maxReply bounds what is read from the server: a shared craft is the
+// largest thing it sends.
+const maxReply = publiccraft.MaxBytes + 64<<10
 
 // Error is a refusal from the server; Code is its machine-readable reason
 // ("profile_limit", "not_owner", "rate_limited"...).

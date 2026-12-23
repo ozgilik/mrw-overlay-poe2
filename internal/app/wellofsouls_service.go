@@ -17,12 +17,12 @@ import (
 // the Well of Souls.
 const copiedItemFor = 30 * time.Minute
 
-// copiedItem is the class of the item the player copied last (Alt+E, Alt+H
-// or Alt+F).
+// copiedItem is the class and the text of the item the player copied last
+// (Alt+E, Alt+H or Alt+F).
 type copiedItem struct {
-	mu    sync.Mutex
-	class string
-	at    time.Time
+	mu   sync.Mutex
+	item wellofsouls.Item
+	at   time.Time
 }
 
 func (s *AppService) rememberItem(item *overlay.Item) {
@@ -30,17 +30,17 @@ func (s *AppService) rememberItem(item *overlay.Item) {
 		return
 	}
 	s.lastItem.mu.Lock()
-	s.lastItem.class, s.lastItem.at = item.Class, time.Now()
+	s.lastItem.item, s.lastItem.at = wellofsouls.Item{Class: item.Class, Text: item.Raw}, time.Now()
 	s.lastItem.mu.Unlock()
 }
 
-func (s *AppService) recentItemClass() string {
+func (s *AppService) recentItem() wellofsouls.Item {
 	s.lastItem.mu.Lock()
 	defer s.lastItem.mu.Unlock()
 	if time.Since(s.lastItem.at) > copiedItemFor {
-		return ""
+		return wellofsouls.Item{}
 	}
-	return s.lastItem.class
+	return s.lastItem.item
 }
 
 // wellState holds the modifier tables, loaded at the first read and again
@@ -191,7 +191,7 @@ func (s *AppService) wellView(panel overlay.WellPanel, loc *overlay.Locale) Expe
 			texts[i] = table.Pick(o.Reads)
 		}
 	}
-	options := table.Options(texts, s.recentItemClass())
+	options := table.Options(texts, s.recentItem())
 	// Nothing offered is a modifier: not the options (the window before
 	// Reveal, read without its button).
 	if !slices.ContainsFunc(options, func(o wellofsouls.Option) bool { return o.Found }) {

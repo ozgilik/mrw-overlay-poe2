@@ -74,10 +74,10 @@ RUNES = [
     ('thruds-might', "Thrud's Might", 'destruction', 'Destruction', 'GameWarpRuneFire'),
 ]
 RUNE_POOLS = {pool for _, _, pool, _, _ in RUNES}
-# Runes that change an item's affix limits, for all equipment. Astrid's can be
-# replaced by another augment; Serle's is socket-bound like the pool runes.
+# Runes that change an item's affix limits, for all equipment. Both are
+# socket-bound like the pool runes (Astrid's since 1.0).
 LIMIT_RUNES = [
-    ('astrids-creativity', "Astrid's Creativity", 'crafted', 'Can have 1 additional Crafted Modifier', 'GameWarpRune1', False),
+    ('astrids-creativity', "Astrid's Creativity", 'crafted', 'Can have 1 additional Crafted Modifier', 'GameWarpRune1', True),
     ('serles-triumph', "Serle's Triumph", 'suffix', '+1 Suffix Modifier allowed', 'GameWarpRune2', True),
 ]
 SPECIAL_WEIGHTS = pathlib.Path(__file__).resolve().parent / 'special-weights.json'

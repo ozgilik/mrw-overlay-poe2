@@ -12,12 +12,16 @@
   import { DAMAGE, fmtNum } from './lib/buildFormat'
   import ConfirmDialog from './lib/ConfirmDialog.svelte'
   import BuildImpact from './lib/BuildImpact.svelte'
+  import BuildGear from './lib/BuildGear.svelte'
+  import { keepPage } from './lib/pageKeep'
 
   const status = $derived(build.status)
   let view = $state<View | null>(null)
   let code = $state('')
   let editing = $state(false)
   let busy = $state(false)
+  // The equipment's pictures by slot; those not known yet come one by one.
+  let pictures = $state<Record<string, string | undefined>>({})
   let note = $state<{ text: string; bad: boolean } | null>(null)
   let askRemove = $state(false)
   let itemText = $state('')
@@ -40,17 +44,20 @@
     if (text && !bad) noteTimer = window.setTimeout(() => (note = null), 6000)
   }
 
-  const HEAD = [DAMAGE, ['TotalEHP'], ['Life'], ['EnergyShield'], ['Mana'], ['Spirit'], ['FireResist'], ['ColdResist'], ['LightningResist'], ['ChaosResist'], ['Armour'], ['Evasion']]
-
-  let tiles = $derived.by(() => {
+  // The numbers beside the equipment: damage and what keeps the character
+  // alive large, then the pools, then the resistances by element.
+  const pick = (groups: string[][]) => {
     const stats = view?.build.stats ?? []
     const out: Stat[] = []
-    for (const keys of HEAD) {
+    for (const keys of groups) {
       const s = keys.map((k) => stats.find((x) => x.stat === k && x.value > 0)).find(Boolean) ?? stats.find((x) => x.stat === keys[0])
       if (s && !out.includes(s)) out.push(s)
     }
     return out
-  })
+  }
+  let headline = $derived(pick([DAMAGE, ['TotalEHP']]))
+  let pools = $derived(pick([['Life'], ['EnergyShield'], ['Mana'], ['Spirit'], ['Armour'], ['Evasion']]))
+  let resists = $derived(pick([['FireResist'], ['ColdResist'], ['LightningResist'], ['ChaosResist']]))
   let unknownGems = $derived([...new Set((view?.build.groups ?? []).flatMap((g) => (g.gems ?? []).filter((x) => !x.known && x.name).map((x) => x.name)))])
   let skillOptions = $derived(
     (view?.build.groups ?? []).flatMap((g, gi) =>
@@ -176,6 +183,10 @@
     if (build.status && !build.status.hasBuild && view) view = null
   })
 
+  $effect(() => {
+    if (view) AppService.BuildPictures().then((p) => (pictures = p ?? {})).catch(() => {})
+  })
+
   function equipped(v: View) {
     view = v
     if (v.build.equipped) say(t('build.equipped', v.build.equipped.name, v.build.equipped.slot))
@@ -184,9 +195,18 @@
   onMount(() => {
     const offLang = followAppLanguage()
     followBuildStatus()
-    // The page loads hidden when the app starts: the kept build is opened
-    // (and Path of Building started) only when the window is shown.
+    // With the build's view handed over, opening the window again does not
+    // start Path of Building.
+    const before = keepPage({
+      busy: () => busy || groupsBusy,
+      save: () => ({ view: $state.snapshot(view) as View | null, code, editing, itemText, groupsText }),
+    }).then((kept) => {
+      if (kept) ({ view, code, editing, itemText, groupsText } = kept)
+    })
+    // The kept build is opened (and Path of Building started) when the
+    // window is shown.
     const offShown = Events.On('build-shown', async () => {
+      await before
       try {
         build.status = await AppService.BuildStatus()
       } catch (e) {
@@ -194,9 +214,11 @@
       }
       if (build.status?.hasBuild && !view && !busy) loadView()
     })
+    const offPictures = Events.On('build-pictures', (e) => (pictures = (e.data as typeof pictures) ?? {}))
     return () => {
       offLang()
       offShown()
+      offPictures()
     }
   })
 
@@ -235,7 +257,6 @@
             <select disabled={busy} title={t('build.mainSkill')} aria-label={t('build.mainSkill')} onchange={(e) => setMain(e.currentTarget.value)}>
               {#each skillOptions as o (o.value)}<option value={o.value} selected={o.selected}>{o.text}</option>{/each}
             </select>
-            <span class="grow"></span>
             <button class="link" onclick={() => (editing = true)}>{t('build.change')}</button>
             <button class="link" onclick={() => (askRemove = true)}>{t('build.remove')}</button>
           </div>
@@ -255,10 +276,21 @@
 
       {#if view}
         <section class="card">
-          <div class="tiles">
-            {#each tiles as s (s.stat)}
-              <div class="tile"><b class="num" lang="en">{fmtNum(s.value, s.fmt, s.pc)}</b><span lang="en">{s.label}</span></div>
-            {/each}
+          <div class="sheet">
+            <BuildGear gear={view.build.gear ?? []} {pictures} />
+            <div class="numbers" lang="en">
+              {#each headline as s (s.stat)}
+                <div class="headline"><b class="num">{fmtNum(s.value, s.fmt, s.pc)}</b><span>{s.label}</span></div>
+              {/each}
+              <dl>
+                {#each pools as s (s.stat)}<div class={s.stat}><dt>{s.label}</dt><dd class="num">{fmtNum(s.value, s.fmt, s.pc)}</dd></div>{/each}
+              </dl>
+              {#if resists.length}
+                <div class="resists">
+                  {#each resists as s (s.stat)}<div class={s.stat} title={s.label}><b class="num">{fmtNum(s.value, s.fmt, s.pc)}</b><span>{s.label.replace(' Resistance', '')}</span></div>{/each}
+                </div>
+              {/if}
+            </div>
           </div>
           {#if view.verify}
             <p class="verify" class:bad={view.verify.same < view.verify.values}>{t('build.verify', view.verify.values, view.verify.same)}</p>
@@ -267,19 +299,6 @@
           {#if view.codeItems && view.build.itemCount < view.codeItems}<p class="warn">{t('build.itemsShort', view.codeItems, view.build.itemCount)}</p>{/if}
           {#if unknownGems.length}<p class="warn">{t('build.unknownGems', unknownGems.join(', '))}</p>{/if}
 
-          <details>
-            <summary>{t('build.gear', (view.build.gear ?? []).filter((g) => g.name).length)}</summary>
-            <table class="gear">
-              <tbody>
-                {#each view.build.gear ?? [] as g, i (i)}
-                  <tr>
-                    <td lang="en">{g.weaponSet && !g.activeSet ? t('build.otherSet', g.slot) : g.slot}</td>
-                    {#if g.name}<td class="item {String(g.rarity).toLowerCase()}" lang="en">{g.name}</td>{:else}<td class="muted">{t('build.empty')}</td>{/if}
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </details>
           <details>
             <summary>{t('build.allStats', (view.build.stats ?? []).length)}</summary>
             <table>
@@ -477,8 +496,9 @@
   select {
     height: 28px;
     max-width: 100%;
-    min-width: 0;
-    flex: 0 1 auto;
+    min-width: 120px;
+    /* gives way to the links beside it rather than push them to a new line */
+    flex: 1 1 0;
   }
   input.code {
     flex: 1;
@@ -545,25 +565,105 @@
   .verify {
     color: var(--ok);
   }
-  .tiles {
+  .verify.bad {
+    color: var(--warn);
+  }
+  .sheet {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) 204px;
+    gap: 14px;
+    align-items: start;
   }
-  .tile {
-    background: var(--surface-2);
+  .numbers {
+    display: grid;
+    gap: 8px;
+  }
+  .headline {
+    padding: 6px 10px 7px;
     border: 1px solid var(--line);
+    border-left: 2px solid var(--gold-dim);
     border-radius: var(--radius-sm);
-    padding: 5px 8px;
+    background: var(--surface-2);
   }
-  .tile b {
+  .headline b {
     display: block;
-    font-size: 15px;
+    font-size: 21px;
+    line-height: 1.2;
     color: var(--gold-bright);
   }
-  .tile span {
+  .headline span,
+  .resists span {
     color: var(--muted);
     font-size: 11px;
+  }
+  .numbers dl {
+    margin: 0;
+  }
+  .numbers dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .numbers dt {
+    color: var(--muted);
+  }
+  .numbers dd {
+    margin: 0;
+    font-weight: 600;
+  }
+  .numbers .Life dd {
+    color: #e06a5f;
+  }
+  .numbers .EnergyShield dd {
+    color: #9cc7e8;
+  }
+  .numbers .Mana dd {
+    color: #7c9bf0;
+  }
+  .resists {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .resists div {
+    display: grid;
+    justify-items: center;
+    padding: 4px 0 3px;
+    border: 1px solid var(--line);
+    border-top: 2px solid var(--element, var(--line-strong));
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    min-width: 0;
+  }
+  .resists b {
+    font-size: 13px;
+    color: var(--element, var(--text));
+  }
+  .resists span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+  }
+  .FireResist {
+    --element: #e2704a;
+  }
+  .ColdResist {
+    --element: #6fb4e8;
+  }
+  .LightningResist {
+    --element: #e8cf5a;
+  }
+  .ChaosResist {
+    --element: #c065b8;
+  }
+  @media (max-width: 620px) {
+    .sheet {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   details {
     margin-top: 8px;
@@ -585,25 +685,6 @@
   td.n {
     text-align: right;
     white-space: nowrap;
-  }
-  .gear td:first-child {
-    color: var(--muted);
-    width: 38%;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .item.rare {
-    color: #ebe27a;
-  }
-  .item.unique {
-    color: #d68d45;
-  }
-  .item.magic {
-    color: #8f94ff;
-  }
-  .item.relic {
-    color: #82ad6a;
   }
   .item-card {
     margin-top: 8px;

@@ -77,6 +77,9 @@ func (s *AppService) BuildStatus() pob.Status {
 // LoadBuild makes a pasted Path of Building code the player's build.
 func (s *AppService) LoadBuild(code string) (*pob.View, error) {
 	v, err := s.builds.Load(code)
+	if err == nil {
+		s.buildShown(v)
+	}
 	return v, buildError(err)
 }
 
@@ -84,6 +87,9 @@ func (s *AppService) LoadBuild(code string) (*pob.View, error) {
 // stopped), nil without one.
 func (s *AppService) CurrentBuild() (*pob.View, error) {
 	v, err := s.builds.View()
+	if err == nil {
+		s.buildShown(v)
+	}
 	return v, buildError(err)
 }
 
@@ -128,6 +134,9 @@ func (s *AppService) CompareListingWithBuild(item trade.EvaluatedItem) (*BuildCo
 func (s *AppService) EquipInBuild(item, slot string) (*pob.View, error) {
 	text, _ := s.englishItem(item)
 	v, err := s.builds.Equip(text, slot)
+	if err == nil {
+		s.buildShown(v)
+	}
 	return v, buildError(err)
 }
 
@@ -139,6 +148,7 @@ func (s *AppService) AddBuildSkillGroups(groups [][]pob.GemSpec) (*pob.View, err
 
 // RemoveBuild forgets the build: the comparison is off again.
 func (s *AppService) RemoveBuild() error {
+	s.buildShown(nil)
 	return buildError(s.builds.Forget())
 }
 
@@ -182,7 +192,10 @@ func (s *AppService) ShowBuild() {
 	if s.buildWindow == nil {
 		return
 	}
-	s.confineWindows()
+	s.pages.with(s.buildWindow, s.placeBuildWindow)
+}
+
+func (s *AppService) placeBuildWindow() {
 	if screen := s.anchorScreen(); screen != nil {
 		s.overlayMu.RLock()
 		settings := s.overlaySettings
@@ -199,7 +212,7 @@ func (s *AppService) ShowBuild() {
 	}
 	s.buildWindow.Show()
 	s.buildWindow.Focus()
-	s.buildWindow.EmitEvent("build-shown", nil)
+	s.buildWindow.tell("build-shown", nil)
 }
 
 // HideBuild closes the build window (it stays loaded, hidden).

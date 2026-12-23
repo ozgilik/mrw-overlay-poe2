@@ -127,6 +127,9 @@ test("The base list shows a socketed rune's modifiers, in groups of their own", 
   // Any other source lists only itself, rune or not.
   assert.deepEqual(listedPools(socketed, 'decay'), ['decay']);
   assert.deepEqual(listedPools(socketed, 'essence'), ['essence']);
+  // The Desecrated source lists all a Desecrated modifier can become, its own first.
+  assert.deepEqual(listedPools(item, 'desecrated'), ['desecrated', 'normal']);
+  assert.deepEqual(listedPools(socketed, 'desecrated'), ['desecrated', 'normal', 'decay']);
   const side = affix => data.mods.filter(m => m.affix === affix && listedPools(socketed, 'normal').includes(m.pool));
   const prefix = familyGroups(side('Prefix'), ['normal', 'decay']);
   const ignite = prefix.find(g => g.family === 'IgniteEffect');
@@ -183,6 +186,12 @@ test("Serle's Triumph allows a fourth suffix; Astrid's Creativity a second craft
   const once = applySpecial(five, data, perfect[1], () => 0);
   assert.match(specialReason(once, data, perfect[1]), /crafted/);
   assert.equal(specialReason({ ...once, craftedLimit: 2 }, data, perfect[1]).includes('crafted'), false);
+});
+
+test('every rune that changes a craft is socket-bound, Astrid\'s Creativity too since 1.0', async () => {
+  const { runes } = await json('special-currencies.json');
+  assert.ok(runes['astrids-creativity']);
+  assert.deepEqual(Object.values(runes).filter(r => !r.bound).map(r => r.name), []);
 });
 
 test('Crystallisation omens pick the side a Perfect essence removes from', async () => {

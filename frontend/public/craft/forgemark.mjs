@@ -1,5 +1,5 @@
 import { t } from './i18n.mjs';
-import { candidates, chooseWeighted, roll, removeMod, rollPools, overlaps, statShape } from './engine.mjs';
+import { candidates, chooseWeighted, roll, removeMod, drawPools, overlaps, statShape } from './engine.mjs';
 import { applicable } from './special.mjs';
 
 // Forgemarks (Conquerors of Wraeclast). The currency is used on one affix of
@@ -109,7 +109,7 @@ export function forgeRows(item, data, index) {
     return vialRows(data, mark.vial).filter(m => m.affix === mod.affix && m.required_ilvl <= item.ilvl &&
       !rest.mods.some(other => overlaps(other, m)));
   }
-  return candidates(rest, data, { pool: rollPools(item), minimum: mark.minimum || 1 }).filter(m => m.affix === mod.affix);
+  return candidates(rest, data, { pool: drawPools(item, 'forgemark'), minimum: mark.minimum || 1 }).filter(m => m.affix === mod.affix);
 }
 
 export function reforgeReason(item) {

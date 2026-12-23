@@ -265,7 +265,7 @@ func (s *AppService) ClearLootLog() (LootLogView, error) {
 
 func (s *AppService) lootChanged() {
 	if s.app != nil {
-		s.app.Event.Emit("loot-log", s.GetLootLog())
+		tell("loot-log", s.GetLootLog(), s.trackerWindow)
 	}
 	s.emitLootStatus()
 }

@@ -164,6 +164,47 @@ func TestUserGroupSupportsClassOnlyItems(t *testing.T) {
 	}
 }
 
+// A logbook is matched by class and its price is a floor: the price puts it in
+// a value group or among the valuable currency, and never hides it.
+func TestClassOnlyItemFollowsItsPrice(t *testing.T) {
+	withLogbook := func(valueEx float64) *prices.Snapshot {
+		snap := testSnapshot()
+		snap.Currency = append(snap.Currency, prices.CurrencyPrice{Name: "Expedition Logbook", Category: "expedition", ValueEx: valueEx})
+		return snap
+	}
+	logbook := `Class == "Expedition Logbook"`
+
+	cfg := DefaultConfig()
+	cfg.MinValue, cfg.MinValueUnit = 10, "exalted"
+	cfg.ItemGroups = []ItemGroup{{ID: "g1", Name: "Two chaos", Mode: ItemGroupModeValue, ThresholdValue: 2, ThresholdUnit: "chaos"}}
+	out, st := GenerateDynamicFilterBlock(cfg, withLogbook(150), testBases, nil)
+	tier := blockContaining(t, out, "Show", logbook)
+	if tier < 0 {
+		t.Fatalf("a logbook worth a value group's threshold is not in it:\n%s", out)
+	}
+	if mirror := blockContaining(t, out, "Show", `"Mirror of Kalandra"`); mirror < 0 || mirror > tier {
+		t.Fatalf("the logbook's rule must follow the group's base type rule (mirror=%d logbook=%d)", mirror, tier)
+	}
+	if st.ValuableCurrency != 2 {
+		t.Fatalf("valuable currency = %d, want the mirror and the logbook", st.ValuableCurrency)
+	}
+
+	// Under every value group, over the threshold: valuable currency.
+	out, _ = GenerateDynamicFilterBlock(cfg, withLogbook(40), testBases, nil)
+	if blockContaining(t, out, "Show", logbook) < 0 {
+		t.Fatalf("a logbook worth the threshold is not shown as valuable:\n%s", out)
+	}
+
+	// Under the threshold: no rule at all, the base filter decides.
+	out, _ = GenerateDynamicFilterBlock(cfg, withLogbook(1), testBases, nil)
+	if strings.Contains(out, "Expedition Logbook") {
+		t.Fatalf("a cheap logbook must be left to the base filter:\n%s", out)
+	}
+	if blockContaining(t, out, "Hide", `"Orb of Alchemy"`) < 0 {
+		t.Fatalf("test premise: cheap currency is hidden by name:\n%s", out)
+	}
+}
+
 func TestShowOnlyNeverHidesByValue(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.FilterMode = "show_only"

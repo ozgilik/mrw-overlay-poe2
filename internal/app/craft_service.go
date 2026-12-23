@@ -96,18 +96,26 @@ func (s *AppService) ShowCraftMarketWithQuery(raw string, in trade.EvaluateReque
 	s.overlayMu.Lock()
 	s.marketSnapshot, s.overlayDraft = &snap, in
 	s.overlayMu.Unlock()
-	if s.marketWindow != nil {
-		s.marketWindow.EmitEvent("overlay-query", in)
-		s.showMarketWindow()
-	}
+	s.showMarketWindow(&in)
 	return nil
 }
 
-func (s *AppService) ShowCraft() {
+func (s *AppService) ShowCraft() { s.showCraftWindow(nil) }
+
+// showCraftWindow opens the craft, with item when one is sent to it.
+func (s *AppService) showCraftWindow(item *overlay.Item) {
 	if s.craftWindow == nil {
 		return
 	}
-	s.confineWindows()
+	s.pages.with(s.craftWindow, func() {
+		if item != nil {
+			s.craftWindow.tell("craft-import", craftImportOf(*item))
+		}
+		s.placeCraftWindow()
+	})
+}
+
+func (s *AppService) placeCraftWindow() {
 	// A window the player made full screen stays so; only a normal one is
 	// placed on the game's screen at its usual size.
 	if screen := s.anchorScreen(); screen != nil {
@@ -144,10 +152,7 @@ func (s *AppService) ShowCraftFromOverlay() {
 	s.overlayMu.RLock()
 	item := s.overlaySnapshot.Item
 	s.overlayMu.RUnlock()
-	if item != nil && s.craftWindow != nil {
-		s.craftWindow.EmitEvent("craft-import", craftImportOf(*item))
-	}
-	s.ShowCraft()
+	s.showCraftWindow(item)
 }
 
 func craftImportOf(item overlay.Item) CraftImport {
@@ -171,7 +176,8 @@ func (s *AppService) toggleCraftFromHotkey() {
 	// Over an item in the game the craft takes that item; anywhere else it
 	// opens as it was left.
 	if item, ok := s.craftItemUnderCursor(); ok {
-		s.craftWindow.EmitEvent("craft-import", craftImportOf(item))
+		s.showCraftWindow(&item)
+		return
 	}
 	s.ShowCraft()
 }

@@ -12,6 +12,7 @@ package wellofsouls
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -46,12 +47,17 @@ type Table struct {
 	// fixed are the places, among a local key's values, of numbers the
 	// language writes out where English has a word ("per 1 enemy").
 	fixed map[string][]int
+	// runes are the lines a socketed rune adds to an item ("Can roll
+	// Marksman modifiers"), with the pool each lets the item roll.
+	runes map[string]string
 }
 
 type row struct {
 	page, pool, affix, lord, families string
-	tier                              int
-	ranges                            [][2]float64
+	// rune is set on a modifier only a socketed rune's pool has.
+	rune   bool
+	tier   int
+	ranges [][2]float64
 }
 
 type modsFile struct {
@@ -79,9 +85,68 @@ type classesFile struct {
 	} `json:"classes"`
 }
 
+// wellPools is the pools the Well draws from when the craft's rules do not
+// say: "rune" stands for the pools of socketed runes.
+var wellPools = []string{"normal", "rune", "desecrated"}
+
+// drawnPools reads which pools the Well draws from (craft-rules.json, the
+// lists the craft window rolls a Desecrated modifier with) and the runes that
+// open a pool (special-currencies.json). A folder without them has the
+// default pools and no runes.
+func drawnPools(fsys fs.FS, dir string) (pools map[string]bool, runes map[string]string, err error) {
+	read := func(name string, into any) error {
+		raw, err := fs.ReadFile(fsys, path.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err == nil {
+			err = json.Unmarshal(raw, into)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		return nil
+	}
+	var rules struct {
+		Draws struct {
+			Desecrate     []string `json:"desecrate"`
+			DesecrateLord []string `json:"desecrateLord"`
+		} `json:"draws"`
+	}
+	if err := read("craft-rules.json", &rules); err != nil {
+		return nil, nil, err
+	}
+	var special struct {
+		Runes map[string]struct {
+			Kind string `json:"kind"`
+			Pool string `json:"pool"`
+			Text string `json:"text"`
+		} `json:"runes"`
+	}
+	if err := read("special-currencies.json", &special); err != nil {
+		return nil, nil, err
+	}
+	drawn := rules.Draws.Desecrate
+	if len(drawn) == 0 {
+		drawn = wellPools
+	}
+	pools, runes = map[string]bool{}, map[string]string{}
+	for _, p := range append(slices.Clone(drawn), rules.Draws.DesecrateLord...) {
+		if p != "rune" {
+			pools[p] = true
+			continue
+		}
+		for _, r := range special.Runes {
+			if r.Kind == "pool" && r.Pool != "" && r.Text != "" {
+				pools[r.Pool], runes[r.Text] = true, r.Pool
+			}
+		}
+	}
+	return pools, runes, nil
+}
+
 // Load reads the craft's tables from dir in fsys (classes.json and the
-// *.mods.json pages). Only the pools the Well draws from are kept: the
-// normal modifiers and the Abyss lords' desecrated ones.
+// *.mods.json pages). Only the pools the Well draws from are kept.
 func Load(fsys fs.FS, dir string) (*Table, error) {
 	t := &Table{byKey: map[string][]row{}, worst: map[string]int{}, pages: map[string][]string{}, parts: map[string][]string{}}
 	raw, err := fs.ReadFile(fsys, path.Join(dir, "classes.json"))
@@ -97,6 +162,15 @@ func Load(fsys fs.FS, dir string) (*Table, error) {
 			t.pages[c.ItemClass] = append(t.pages[c.ItemClass], v.Page)
 		}
 	}
+	drawn, runes, err := drawnPools(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	t.runes = runes
+	ofRune := map[string]bool{}
+	for _, pool := range runes {
+		ofRune[pool] = true
+	}
 	files, err := fs.Glob(fsys, path.Join(dir, "*.mods.json"))
 	if err != nil {
 		return nil, err
@@ -111,7 +185,7 @@ func Load(fsys fs.FS, dir string) (*Table, error) {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		for _, m := range page.Mods {
-			if m.Pool != "normal" && m.Pool != "desecrated" {
+			if !drawn[m.Pool] {
 				continue
 			}
 			key, ranges := template(m.Text)
@@ -119,7 +193,7 @@ func Load(fsys fs.FS, dir string) (*Table, error) {
 				continue
 			}
 			r := row{page: page.Page, pool: m.Pool, affix: m.Affix, tier: m.Tier, ranges: ranges,
-				families: strings.Join(m.Families, ",")}
+				families: strings.Join(m.Families, ","), rune: ofRune[m.Pool]}
 			if m.Pool == "desecrated" {
 				r.lord = strings.TrimPrefix(strings.TrimSuffix(m.Name, "'s"), "of ")
 			}
@@ -164,10 +238,17 @@ type Option struct {
 	Max    float64 `json:"max"`
 }
 
+// Item is what is known of the item in the Well: the class and the text of
+// the last item the player copied, both "" for none.
+type Item struct{ Class, Text string }
+
 // Options gives the labels of the offered modifiers, read off the screen.
-// class is the item class of the last item the player copied ("" for none);
-// it is used only when every offered modifier can roll on it.
-func (t *Table) Options(texts []string, class string) []Option {
+// The item is used only when every offered modifier can roll on it.
+//
+// The modifiers of a rune count from the start when the item is known to
+// carry it. Otherwise they count only when the others do not explain what is
+// offered, so that a rune the item may not have never widens a tier.
+func (t *Table) Options(texts []string, item Item) []Option {
 	keys := make([]string, len(texts))
 	values := make([][]float64, len(texts))
 	for i, text := range texts {
@@ -175,11 +256,26 @@ func (t *Table) Options(texts []string, class string) []Option {
 	}
 	// The pages every offered modifier can roll on with the value read; with
 	// none (a misread value), the pages they can roll on at all.
-	common := t.commonPages(keys, values, true)
-	if len(common) == 0 {
-		common = t.commonPages(keys, values, false)
+	carried := map[string]bool{}
+	for line, pool := range t.runes {
+		if strings.Contains(item.Text, line) {
+			carried[pool] = true
+		}
 	}
-	if pages := t.pages[class]; len(pages) > 0 && len(common) > 0 {
+	known := func(r row) bool { return !r.rune || carried[r.pool] }
+	all := func(row) bool { return true }
+	var common map[string]bool
+	counts := all
+	for _, try := range []struct {
+		fitting bool
+		counts  func(row) bool
+	}{{true, known}, {true, all}, {false, known}, {false, all}} {
+		counts = try.counts
+		if common = t.commonPages(keys, values, try.fitting, counts); len(common) > 0 {
+			break
+		}
+	}
+	if pages := t.pages[item.Class]; len(pages) > 0 && len(common) > 0 {
 		narrowed := map[string]bool{}
 		for _, p := range pages {
 			if common[p] {
@@ -192,7 +288,7 @@ func (t *Table) Options(texts []string, class string) []Option {
 	}
 	out := make([]Option, len(texts))
 	for i, text := range texts {
-		out[i] = t.option(text, keys[i], values[i], common)
+		out[i] = t.option(text, keys[i], values[i], common, counts)
 	}
 	return out
 }
@@ -210,7 +306,7 @@ func (t *Table) Pick(reads []string) string {
 		}
 		seen[r] = true
 		score := 0
-		if o := t.Options([]string{r}, "")[0]; o.TierLo != 0 {
+		if o := t.Options([]string{r}, Item{})[0]; o.TierLo != 0 {
 			score = 2
 		} else if o.Found {
 			score = 1
@@ -229,8 +325,9 @@ func (t *Table) Pick(reads []string) string {
 }
 
 // commonPages is the pages every matched modifier is on, its value fitting
-// one of its tiers there when fitting is set; nil when no modifier matched.
-func (t *Table) commonPages(keys []string, values [][]float64, fitting bool) map[string]bool {
+// one of its tiers there when fitting is set, by the rows that count; nil
+// when no modifier matched.
+func (t *Table) commonPages(keys []string, values [][]float64, fitting bool, counts func(row) bool) map[string]bool {
 	var common map[string]bool
 	for i, key := range keys {
 		if key == "" {
@@ -238,7 +335,7 @@ func (t *Table) commonPages(keys []string, values [][]float64, fitting bool) map
 		}
 		has := map[string]bool{}
 		for _, r := range t.byKey[key] {
-			if (common == nil || common[r.page]) && (!fitting || r.fits(values[i]) || t.fitsSwapped(r, values[i])) {
+			if counts(r) && (common == nil || common[r.page]) && (!fitting || r.fits(values[i]) || t.fitsSwapped(r, values[i])) {
 				has[r.page] = true
 			}
 		}
@@ -247,7 +344,7 @@ func (t *Table) commonPages(keys []string, values [][]float64, fitting bool) map
 	return common
 }
 
-func (t *Table) option(text, key string, values []float64, pages map[string]bool) Option {
+func (t *Table) option(text, key string, values []float64, pages map[string]bool, counts func(row) bool) Option {
 	o := Option{Text: text}
 	if key == "" {
 		return o
@@ -255,13 +352,13 @@ func (t *Table) option(text, key string, values []float64, pages map[string]bool
 	o.Found = true
 	var fit []row
 	for _, r := range t.byKey[key] {
-		if (len(pages) == 0 || pages[r.page]) && r.fits(values) {
+		if counts(r) && (len(pages) == 0 || pages[r.page]) && r.fits(values) {
 			fit = append(fit, r)
 		}
 	}
 	if len(fit) == 0 {
 		for _, r := range t.byKey[key] {
-			if (len(pages) == 0 || pages[r.page]) && t.fitsSwapped(r, values) {
+			if counts(r) && (len(pages) == 0 || pages[r.page]) && t.fitsSwapped(r, values) {
 				fit = append(fit, r)
 			}
 		}
@@ -269,13 +366,11 @@ func (t *Table) option(text, key string, values []float64, pages map[string]bool
 	if len(fit) == 0 {
 		return o
 	}
-	// A value that fits a normal tier and a lord's modifier alike is read as
-	// the normal one; a lord's is named only when nothing else fits.
-	if slices.ContainsFunc(fit, func(r row) bool { return r.lord == "" }) {
-		fit = slices.DeleteFunc(fit, func(r row) bool { return r.lord != "" })
-	} else {
-		o.Lord = fit[0].lord
-	}
+	// A value that fits modifiers of several pools alike is read as the
+	// normal one, then as a lord's, and as a rune's only when nothing else fits.
+	first := slices.MinFunc(fit, func(a, b row) int { return a.rank() - b.rank() })
+	fit = slices.DeleteFunc(fit, func(r row) bool { return r.rank() != first.rank() })
+	o.Lord = fit[0].lord
 	o.TierLo, o.TierHi = math.MaxInt, 0
 	o.OfLo, o.OfHi = math.MaxInt, 0
 	for _, r := range fit {
@@ -283,11 +378,22 @@ func (t *Table) option(text, key string, values []float64, pages map[string]bool
 		o.TierLo, o.TierHi = min(o.TierLo, r.tier), max(o.TierHi, r.tier)
 		o.OfLo, o.OfHi = min(o.OfLo, of), max(o.OfHi, of)
 	}
-	first := fit[0].ranges
-	if len(first) > 0 && !slices.ContainsFunc(fit, func(r row) bool { return len(r.ranges) == 0 || r.ranges[0] != first[0] }) {
-		o.Min, o.Max = first[0][0], first[0][1]
+	ranges := fit[0].ranges
+	if len(ranges) > 0 && !slices.ContainsFunc(fit, func(r row) bool { return len(r.ranges) == 0 || r.ranges[0] != ranges[0] }) {
+		o.Min, o.Max = ranges[0][0], ranges[0][1]
 	}
 	return o
+}
+
+// rank orders the pools a value could come from (see option).
+func (r row) rank() int {
+	switch {
+	case r.rune:
+		return 2
+	case r.lord != "":
+		return 1
+	}
+	return 0
 }
 
 // fits reports whether the values read lie in the row's ranges, in order.

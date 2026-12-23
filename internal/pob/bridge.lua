@@ -100,6 +100,61 @@ local function compareOutputs(base, new, env)
 	return res
 end
 
+-- What the item gives before its modifiers, as PoB works it out: its defences,
+-- or a weapon's damage a second. A number PoB does not have is left out.
+local function itemProps(item)
+	local out = {}
+	local function add(label, v, fmt)
+		if type(v) == "number" and v == v and v > 0 then out[#out + 1] = { label = label, value = v, fmt = fmt } end
+	end
+	local a = item.armourData
+	if a then
+		add("Armour", a.Armour, "d")
+		add("Evasion Rating", a.Evasion, "d")
+		add("Energy Shield", a.EnergyShield, "d")
+		add("Runic Ward", a.Ward, "d")
+		add("Block chance", a.BlockChance, "d%")
+	end
+	local w = item.weaponData and item.weaponData[1]
+	if w then
+		add("Physical DPS", w.PhysicalDPS, ".1f")
+		add("Elemental DPS", w.ElementalDPS, ".1f")
+		add("Chaos DPS", w.ChaosDPS, ".1f")
+		add("Total DPS", w.TotalDPS, ".1f")
+		add("Critical Hit Chance", w.CritChance, ".2f%")
+		add("Attacks per Second", w.AttackRate, ".2f")
+	end
+	add("Spirit", item.spiritValue, "d")
+	return out
+end
+
+local function itemInfo(item)
+	local lines = {}
+	local function add(list, kind)
+		for _, ml in ipairs(list or {}) do
+			-- PoB keeps a rolled line as a template plus its roll; show the rolled value
+			local text = itemLib.formatModLine(ml, false, true)
+			if text then
+				lines[#lines + 1] = { kind = kind, text = plain(text), unsupported = ml.extra ~= nil,
+					crafted = ml.crafted and true or nil, fractured = ml.fractured and true or nil, desecrated = ml.desecrated and true or nil }
+			end
+		end
+	end
+	add(item.enchantModLines, "enchant")
+	add(item.runeModLines, "rune")
+	add(item.implicitModLines, "implicit")
+	add(item.explicitModLines, "explicit")
+	local r = item.requirements or {}
+	local out = build.calcsTab.mainOutput or {}
+	local req = {
+		level = r.level, str = r.strMod or r.str, dex = r.dexMod or r.dex, int = r.intMod or r.int,
+		have = { level = build.characterLevel, str = num(out.Str), dex = num(out.Dex), int = num(out.Int) },
+	}
+	return { name = plain(item.name), title = item.title and plain(item.title) or nil, base = item.baseName, rarity = item.rarity,
+		type = item.type, subType = item.base and item.base.subType or nil, quality = item.quality, corrupted = item.corrupted and true or nil,
+		lines = lines, req = req, props = itemProps(item) }
+end
+
 -- Every equipment slot, empty ones and the second weapon set included.
 local function gear()
 	local out, tab = {}, build.itemsTab
@@ -112,7 +167,8 @@ local function gear()
 			or n == "Amulet" or n == "Ring 1" or n == "Ring 2" or n == "Belt"
 		if it or (main and (not slot.weaponSet or slot.weaponSet == activeSet)) then
 			out[#out + 1] = { slot = slot.label or n, name = it and plain(it.name) or nil, rarity = it and it.rarity or nil,
-				weaponSet = slot.weaponSet, activeSet = slot.weaponSet and slot.weaponSet == activeSet or nil, inactive = slot.inactive or nil }
+				weaponSet = slot.weaponSet, activeSet = slot.weaponSet and slot.weaponSet == activeSet or nil, inactive = slot.inactive or nil,
+				key = n, item = it and itemInfo(it) or nil }
 		end
 	end
 	local count = 0
@@ -164,32 +220,6 @@ local function summary(t0, extra)
 	return res
 end
 
-local function itemInfo(item)
-	local lines = {}
-	local function add(list, kind)
-		for _, ml in ipairs(list or {}) do
-			-- PoB keeps a rolled line as a template plus its roll; show the rolled value
-			local text = itemLib.formatModLine(ml, false, true)
-			if text then
-				lines[#lines + 1] = { kind = kind, text = plain(text), unsupported = ml.extra ~= nil,
-					crafted = ml.crafted and true or nil, fractured = ml.fractured and true or nil, desecrated = ml.desecrated and true or nil }
-			end
-		end
-	end
-	add(item.enchantModLines, "enchant")
-	add(item.runeModLines, "rune")
-	add(item.implicitModLines, "implicit")
-	add(item.explicitModLines, "explicit")
-	local r = item.requirements or {}
-	local out = build.calcsTab.mainOutput or {}
-	local req = {
-		level = r.level, str = r.strMod or r.str, dex = r.dexMod or r.dex, int = r.intMod or r.int,
-		have = { level = build.characterLevel, str = num(out.Str), dex = num(out.Dex), int = num(out.Int) },
-	}
-	return { name = plain(item.name), title = item.title and plain(item.title) or nil, base = item.baseName, rarity = item.rarity,
-		type = item.type, quality = item.quality, corrupted = item.corrupted and true or nil, lines = lines, req = req }
-end
-
 local ops = {}
 
 function ops.init()
@@ -206,10 +236,64 @@ function ops.init()
 	return { ready = true, ms = math.floor((os.clock() - t0) * 1000), version = m.versionNumber, branch = m.versionBranch }
 end
 
+-- Campaign rewards as PoB had them until 0.26: options of its Configuration
+-- tab, under these names. The ones with a line were on unless the player had
+-- turned them off; the others hold the player's choice, if one was made.
+local oldRewards = {
+	{ "questAct 1ClearfellBeira", "+10% to Cold Resistance" },
+	{ "questAct 1FreythornKing In The Mists", "+30 to Spirit" },
+	{ "questAct 1Ogham ManorCandlemass", "+20 to maximum Life" },
+	{ "questAct 2Valley of the TitansMedallion" },
+	{ "questAct 2Spires of DesharSisters of Garukhan Shrine", "+10% to Lightning Resistance" },
+	{ "questAct 3Azak BogIgnagduk", "+30 to Spirit" },
+	{ "questAct 3Venom CryptsVenom Draught" },
+	{ "questAct 3Jiquani's MachinariumBlackjaw", "+10% to Fire Resistance" },
+	{ "questAct 4Eye of HinekoraSilent Hall", "5% increased Maximum Mana" },
+	{ "questAct 4Eye of HinekoraTribal Medicine" },
+	{ "questAct 4Halls Of The DeadTawhoa's Test" },
+	{ "questAct 4Halls Of The DeadTasalio's Test" },
+	{ "questAct 4Halls Of The DeadNgamahu's Test" },
+	{ "questAct 4Abandoned PrisonGoddess of Justice" },
+	{ "questInterlude 2Khari CrossingMolten Shrine", "5% increased maximum Life" },
+	{ "questInterlude 2QimahSeven Pillars" },
+	{ "questInterlude 3Kriar VillageLythara", "+40 to Spirit" },
+}
+
+-- Since 0.27 the rewards are nodes of the passive tree, and PoB does not carry
+-- the old options over: a code made before then would lose its 100 Spirit,
+-- Life, Mana and resistances. Such a code gets them back as a group of custom
+-- modifiers, the lines it had. Codes made since list a fourth charm slot.
+local function keepOldRewards(xml)
+	if xml:find('name="Charm 4"', 1, true) then return end
+	for _, node in pairs(build.spec.allocNodes) do
+		if node.isQuestReward then return end
+	end
+	local tab = build.configTab
+	for _, set in pairs(tab.configSets) do
+		local lines = {}
+		for _, reward in ipairs(oldRewards) do
+			local key, line = reward[1], reward[2]
+			local chosen = set.input[key]
+			if line then
+				if chosen ~= false then lines[#lines + 1] = line end
+			elseif type(chosen) == "string" and chosen ~= "None" then
+				lines[#lines + 1] = chosen
+			end
+			set.input[key] = nil
+		end
+		if #lines > 0 then
+			table.insert(set.customModsList, { title = "Quest rewards", enabled = true, text = table.concat(lines, "\n") })
+		end
+	end
+	tab:BuildModList()
+	build.modFlag, build.buildFlag = true, true
+end
+
 function ops.load(req)
 	local t0 = os.clock()
 	state.check = req.check or {}
 	loadBuildFromXML(req.xml, "Imported build")
+	keepOldRewards(req.xml)
 	runCallback("OnFrame")
 	state.loaded = true
 	return summary(t0)

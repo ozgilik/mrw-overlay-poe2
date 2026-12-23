@@ -192,6 +192,36 @@ func (l *Limiter) NextIn() time.Duration {
 	return max(0, time.Until(l.nextSlot(time.Now())))
 }
 
+// Spare reports whether a request now would leave the player room: every
+// window is used to less than share of what we may use of it, and nothing
+// makes a request wait. For requests the player did not ask for one by one.
+func (l *Limiter) Spare(share float64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if l.nextSlot(now).After(now) {
+		return false
+	}
+	used := func(rules []Rule, state []int, at time.Time) bool {
+		for i, r := range rules {
+			hits, since := 0, time.Time{}
+			if i < len(state) && now.Sub(at) < r.Period {
+				hits, since = state[i], at
+			}
+			for _, t := range l.history {
+				if t.After(since) && now.Sub(t) < r.Period {
+					hits++
+				}
+			}
+			if float64(hits) >= share*float64(l.allowed(r)) {
+				return true
+			}
+		}
+		return false
+	}
+	return !used(l.rules, l.serverState, l.stateAt) && !used(l.accountRules, l.accountState, l.accountStateAt)
+}
+
 func (l *Limiter) trimHistory(now time.Time) {
 	var longest time.Duration
 	for _, r := range append(l.rules[:len(l.rules):len(l.rules)], l.accountRules...) {

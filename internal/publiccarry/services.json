@@ -1,0 +1,81 @@
+{
+ "version": 1,
+ "built": "2026-12-23T13:45:00Z",
+ "kinds": [
+  {
+   "id": "ascendancy",
+   "name": {
+    "en": "Ascendancy",
+    "tr": "Ascendancy",
+    "ru": "Восхождение",
+    "zh-Hant": "昇華"
+   },
+   "services": [
+    { "id": "sekhemas-4", "name": "Trial of the Sekhemas (4th Ascendancy)" },
+    { "id": "sekhemas-3", "name": "Trial of the Sekhemas (3rd Ascendancy)" },
+    { "id": "sekhemas-2", "name": "Trial of the Sekhemas (2nd Ascendancy)" },
+    { "id": "sekhemas-1", "name": "Trial of the Sekhemas (1st Ascendancy)" },
+    { "id": "chaos-4", "name": "Trial of Chaos (4th Ascendancy)" },
+    { "id": "chaos-3", "name": "Trial of Chaos (3rd Ascendancy)" },
+    { "id": "chaos-2", "name": "Trial of Chaos (2nd Ascendancy)" },
+    { "id": "chaos-1", "name": "Trial of Chaos (1st Ascendancy)" }
+   ]
+  },
+  {
+   "id": "boss",
+   "name": {
+    "en": "Boss Carry",
+    "tr": "Boss Carry",
+    "ru": "Боссы",
+    "zh-Hant": "首領"
+   },
+   "services": [
+    { "id": "arbiter-of-ash", "name": "The Arbiter of Ash" },
+    { "id": "arbiter-of-divinity", "name": "The Arbiter of Divinity" },
+    { "id": "king-in-the-mists", "name": "The King in the Mists" },
+    { "id": "xesht", "name": "Xesht, We That Are One" },
+    { "id": "olroth", "name": "Olroth, Origin of the Fall" },
+    { "id": "kosis", "name": "Kosis, The Revelation" },
+    { "id": "kulemak", "name": "Vessel of Kulemak" },
+    { "id": "sevira", "name": "Sevira, Sovereign of Silas" },
+    { "id": "trialmaster", "name": "The Trialmaster" },
+    { "id": "zarokh", "name": "Zarokh, the Temporal" }
+   ]
+  },
+  {
+   "id": "leveling",
+   "name": {
+    "en": "Leveling",
+    "tr": "Leveling",
+    "ru": "Прокачка",
+    "zh-Hant": "練等"
+   },
+   "services": [
+    { "id": "campaign", "name": "Full Campaign", "local": { "tr": "Campaign'in tamamı", "ru": "Вся кампания", "zh-Hant": "完整戰役" } },
+    { "id": "campaign-act", "name": "One Act of the Campaign", "local": { "tr": "Campaign'den bir Act", "ru": "Один акт кампании", "zh-Hant": "戰役的一個章節" } },
+    { "id": "level-1-65", "name": "Leveling 1-65", "local": { "tr": "Leveling 1-65", "ru": "Прокачка 1-65", "zh-Hant": "練等 1-65" } },
+    { "id": "level-65-80", "name": "Leveling 65-80", "local": { "tr": "Leveling 65-80", "ru": "Прокачка 65-80", "zh-Hant": "練等 65-80" } },
+    { "id": "level-80-90", "name": "Leveling 80-90", "local": { "tr": "Leveling 80-90", "ru": "Прокачка 80-90", "zh-Hant": "練等 80-90" } },
+    { "id": "level-90-100", "name": "Leveling 90-100", "local": { "tr": "Leveling 90-100", "ru": "Прокачка 90-100", "zh-Hant": "練等 90-100" } }
+   ]
+  },
+  {
+   "id": "leecher",
+   "name": {
+    "en": "Leecher",
+    "tr": "Leecher",
+    "ru": "Личер",
+    "zh-Hant": "蹭圖"
+   },
+   "services": [
+    { "id": "leech-maps", "name": "Leech spot in maps", "local": { "tr": "Map'lerde leech", "ru": "Лич на картах", "zh-Hant": "地圖蹭圖" } },
+    { "id": "leech-breach", "name": "Leech spot in Breach maps", "local": { "tr": "Breach map'lerinde leech", "ru": "Лич на картах с Breach", "zh-Hant": "裂痕地圖蹭圖" } },
+    { "id": "leech-abyss", "name": "Leech spot in Abyss maps", "local": { "tr": "Abyss map'lerinde leech", "ru": "Лич на картах с Abyss", "zh-Hant": "深淵地圖蹭圖" } },
+    { "id": "leech-delirium", "name": "Leech spot in Delirium maps", "local": { "tr": "Delirium map'lerinde leech", "ru": "Лич на картах с Delirium", "zh-Hant": "譫妄地圖蹭圖" } },
+    { "id": "leech-ritual", "name": "Leech spot in Ritual maps", "local": { "tr": "Ritual map'lerinde leech", "ru": "Лич на картах с Ritual", "zh-Hant": "儀式地圖蹭圖" } },
+    { "id": "leech-expedition", "name": "Leech spot in Expedition maps", "local": { "tr": "Expedition map'lerinde leech", "ru": "Лич на картах с Expedition", "zh-Hant": "探險地圖蹭圖" } },
+    { "id": "leech-simulacrum", "name": "Leech spot in Simulacrum", "local": { "tr": "Simulacrum'da leech", "ru": "Лич в Simulacrum", "zh-Hant": "幻像異界蹭圖" } }
+   ]
+  }
+ ]
+}

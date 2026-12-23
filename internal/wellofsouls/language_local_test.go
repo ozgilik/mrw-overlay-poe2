@@ -98,8 +98,8 @@ func TestLanguagesAgainstCatalogs(t *testing.T) {
 					localText = localText[:i]
 				}
 			}
-			want := table.Options([]string{fill(strings.TrimSuffix(w.English, " (Local)"), values)}, "")[0]
-			got := in.Options([]string{strings.ToUpper(fill(localText, values))}, "")[0]
+			want := table.Options([]string{fill(strings.TrimSuffix(w.English, " (Local)"), values)}, Item{})[0]
+			got := in.Options([]string{strings.ToUpper(fill(localText, values))}, Item{})[0]
 			tried++
 			want.Text, got.Text = "", ""
 			switch {

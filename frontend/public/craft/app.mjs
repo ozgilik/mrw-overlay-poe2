@@ -1,23 +1,30 @@
 import { createItem, count, sideLimit, isCrafted, isDesecrated, craftedLimit, manualAdd, manualReason, removeMod, clearMods,
   setRarity, candidates, currencyReason, applyCurrency, supported, rolledText, replaceTier, sortedMods, rollPools, listedPools, familyGroups, fracturable, removable, isRetired, setCraftRules, mergeRules } from './engine.mjs';
 import { applicable, liquidRows, essenceRows, essenceTier, specialReason, applySpecial, revealChoice, startReveal, rerollReveal, unrevealedIndex, comesFractured } from './special.mjs';
-import { usageEntry, summarize } from './ledger.mjs';
+import { usageEntry, summarize, baseCostOf, withBase } from './ledger.mjs';
 import { craftText } from './trade.mjs';
 import { iconIndex, iconFor } from './icons.mjs';
 import { applyThemePalette } from '../ui-theme.mjs';
 import { catalystRules, catalystBoost, augmentedMod, catalystFromCopy, catalystTypes, catalystClasses } from './catalyst.mjs';
-import { infuserRules, maxQuality, infuserBeyond, currentQuality, corruptChance } from './infuser.mjs';
+import { infuserRules, maxQuality, qualityOrb, infuserBeyond, currentQuality, corruptChance } from './infuser.mjs';
 import { omenDefinitions, relevantOmens, omenEffects, filterOmenRows, orbOmenReason, applyOrbOmens } from './omens.mjs';
 import { t, setLang, locale, num, variantName, currentLang } from './i18n.mjs';
 import { pageFor, importItem, runesFor, runeStatLines } from './import.mjs';
 import { baseStats, requirementLine } from './stats.mjs';
 import { lineKey, targetOf, hasTarget, targetReason, fastRunner, stats, histogram } from './simulate.mjs';
-import { corrupt, corruptReason, corruptOutcomes } from './corrupt.mjs';
-import { parseLibrary, entryFor, sameCraft, addEntry, removeEntry } from './library.mjs';
+import { corrupt, corruptReason, corruptOutcomes, isLocked } from './corrupt.mjs';
+import { parseLibrary, entryFor, sameCraft, addEntry, keepCraft, removeEntry } from './library.mjs';
 import { orbOdds, desecrateOdds, revealOdds, forgeOdds } from './odds.mjs';
 import { withPools, dataPoolIds, poolText } from './pools.mjs';
 import { markName, forgemarks, withBloodmarks, vialRows, forgeReason, markable, applyMark, reforge, tierTag } from './forgemark.mjs';
 import { modChanges, anyChange } from './changes.mjs';
+import { rolledWithRange, forgeLabel, vialName, modClasses } from './modline.mjs';
+import { buildDoc, readDoc, usedOver, textReason, cleanText, validGame, limits } from './sharedoc.mjs';
+import { createViewer } from './viewer.mjs';
+import { createCommunity } from './community.mjs';
+import { packUndo, unpackUndo } from './undo.mjs';
+import { recordMod, recordMarks } from './steps.mjs';
+import { newShare, parseShare, attemptOf, nextAttempt, isBlank, changeKind, artificersOrb, orbSockets } from './share.mjs';
 
 const $ = id => document.getElementById(id);
 const clone = object => structuredClone(object);
@@ -26,8 +33,18 @@ const order = ['transmute', 'aug', 'regal', 'exalted', 'chaos', 'annu', 'divine'
 const basePools = ['normal', 'desecrated', 'essence', 'perfect_essence', 'bloodmark'];
 let item = createItem(), datasets = {}, rules = {}, selected = 'transmute', tier = '', pool = 'normal';
 let history = [], undo = [], ready = false;
+// Set while the craft is a shareable one (share.mjs).
+let share = null;
+// What the base cost, in Divine Orbs, as the player gives it (null: not given).
+let baseCost = null;
+// The saved copy this craft was saved as or opened from ('' for none; a
+// shareable craft's is share.id).
+let savedId = '';
+// The game's version ("1.0.0c"), which the app reads from the game itself; ''
+// until it has told, or when it cannot.
+let gameVersion = '';
 let runes = {}, specials = {}, specialSelected = 'preserved-rib', prices = {currency:[]}, priceOverrides = {}, archives = [], sessionStart = new Date().toISOString();
-// Legacy archives remain in saved/exported data, but are no longer created or displayed.
+// Legacy archives remain in the draft, but are no longer created or displayed.
 const storageKey = 'mrw-craft-v1';
 let mode = 'basic', omens = {}, activeOmens = {basic:[],desecrate:[],essence:[],liquid:[]};
 // In the game an omen is used up with the currency; keepOmens leaves it
@@ -50,7 +67,7 @@ const currentBase = (state = item) => baseList(state.base).find(b => b.name === 
 const jewelleryPages = ['Rings', 'Amulets'];
 const qualityOf = state => jewelleryPages.includes(state.base) ? 0 : Number.isInteger(state.quality) ? state.quality : 20;
 const snapshot = state => ({base:state.base,baseName:currentBase(state)?.name || '',quality:qualityOf(state),catalyst:state.catalyst ? `${state.catalyst.id}:${state.catalyst.quality}` : '',rarity:state.rarity,ilvl:state.ilvl,runes:runesOf(state).join(','),sockets:socketsOf(state),runeStats:(state.runeStats || []).join('|'),
-  mods:state.mods.map(m => ({source_id:m.source_id,pool:m.pool,affix:m.affix,tier:m.tier,values:m.values,desecrated:Boolean(m.desecrated),fractured:Boolean(m.fractured),crafted:Boolean(m.crafted)}))});
+  ...recordMarks(state), mods:state.mods.map(recordMod)});
 // Augment sockets: Craft of Exile's normal maximum (body armour and two-hand
 // weapons 2, other equipment 1) plus one more, which corruption and some
 // items reach (a Hate Palm gloves has two). Jewellery and quivers have none.
@@ -85,7 +102,7 @@ const runeShort = r => r.kind === 'pool' ? r.label : r.kind === 'suffix' ? '+1 S
 // The runes of the current page ("Gloves: Can roll Marksman modifiers").
 const pageRunes = (page = item.base) => Object.entries(runes).filter(([, r]) => r.pages.includes(page));
 function persist() {
-  try { localStorage.setItem(storageKey,JSON.stringify({format:2,item:simPending ? simPending.before : item,history,archives,priceOverrides,sessionStart,mode,activeOmens,selected,tier,specialSelected,specialRemember,pool,keepOmens,
+  try { localStorage.setItem(storageKey,JSON.stringify({format:2,item:simPending ? simPending.before : item,history,archives,priceOverrides,sessionStart,share,baseCost,savedId,mode,activeOmens,selected,tier,specialSelected,specialRemember,pool,keepOmens,
     sim:{target:simTarget,orb:simOrb,omens:simOmens}})); }
   catch { status(t('storage.failed'),'error'); }
 }
@@ -102,25 +119,44 @@ function status(text, kind = '') { $('status').textContent = text; $('status').c
 // an undo or another item drops it. The marked lines flash at first.
 let lastChange = null;
 const flashMs = 900;
-function commit(next, label, usage = null, newSession = false) {
+// newSession: next starts a craft of its own (a shareable one with shared).
+// op names a step of the game that is no currency (a reveal, the Reforging
+// Bench) or says more than the currency does (what a Vaal Orb did).
+function commit(next, label, usage = null, { newSession = false, shared = null, op = '', fromGame = false } = {}) {
+  const otherBase = baseKey(next) !== baseKey();
   // A running or unkept simulation owns the item card.
   if (simBusy || simPending) return;
-  if (newSession && !history.length && JSON.stringify(snapshot(item)) === JSON.stringify(snapshot(next))) return;
-  undo.push({ item: clone(item), history: clone(history), sessionStart,activeOmens:clone(activeOmens) });
+  if (newSession && !history.length && Boolean(share) === Boolean(shared) && JSON.stringify(snapshot(item)) === JSON.stringify(snapshot(next))) return;
+  const usages = Array.isArray(usage) ? usage : usage ? [usage] : [];
+  const kind = newSession || !share ? 'step' : changeKind(next, { steps: history.length, paid: usages.length > 0, op });
+  if (!kind) { render(); status(t('share.noHand'), 'error'); return; }
+  if (kind === 'setup') {
+    // Still picking the base: what it ends up as is where the craft starts.
+    item = { ...next, baseSlots: currentBase(next)?.slots || null };
+    if (otherBase) baseCost = null;
+    render(); status(label, 'success'); persist();
+    return;
+  }
+  if (share || shared) undo = [];
+  else undo.push({ item: clone(item), history: clone(history), sessionStart,activeOmens:clone(activeOmens), ...(otherBase || newSession ? { baseCost } : {}), ...(newSession ? { savedId } : {}) });
   if (undo.length > 100) undo.shift();
   const before = snapshot(item);
   if (newSession) {
     autoSaveCurrent();
-    history = []; sessionStart = new Date().toISOString();
+    history = []; sessionStart = new Date().toISOString(); share = shared; savedId = '';
   }
-  const usages = Array.isArray(usage) ? usage : usage ? [usage] : [];
+  // The price was for the base it was given for, and not for an item from the game.
+  if (otherBase || fromGame) baseCost = null;
   // Removed modifiers are listed only after a currency; one taken off by
   // hand needs no reminder.
   const changes = newSession ? null : modChanges(item, next, { removed: usages.length > 0 });
   // The base's affix limits travel with the item for the engine.
   item = { ...next, baseSlots: currentBase(next)?.slots || null };
   lastChange = changes && anyChange(changes) ? { item, at: performance.now(), ...changes } : null;
-  if (!newSession) history.unshift({ time: new Date().toISOString(), label, usages, before, after:snapshot(next) });
+  // A shareable craft is of the game's version it was made in, not of the one
+  // it is shared in.
+  if (share && !newSession && gameVersion) share.game = gameVersion;
+  if (!newSession) history.unshift({ time: new Date().toISOString(), label, ...(op ? { op } : {}), usages, before, after:snapshot(next) });
   if (!keepOmens) for (const context of Object.keys(activeOmens)) activeOmens[context] = activeOmens[context].filter(id => !usages.some(u => u.id === id));
   render();
   status(label, 'success');
@@ -177,24 +213,27 @@ function renderClassPicker() {
   $('variant-field').hidden = variants.length < 2;
   const base = currentBase();
   $('base-label').textContent = base ? `${base.name} · ${base.level}` : '—';
-  $('base').disabled = !baseList(item.base).length || Boolean(item.reveal);
+  // A shareable craft's base is settled by its first step.
+  const settled = Boolean(item.reveal) || Boolean(share && history.length);
+  $('base').disabled = !baseList(item.base).length || settled;
   if ($('base').disabled) closeBasePicker();
   // Sockets first; a modifier rune needs one, and only one such rune fits an
   // item. It is socket-bound: once in, it stays until a new craft.
   const most = socketCap(item), sockets = socketsOf(item);
-  $('socket-field').hidden = !most;
-  $('sockets').replaceChildren(...Array.from({ length: most + 1 }, (_, n) => new Option(String(n), String(n))));
+  $('socket-field').hidden = $('socket-count').hidden = !most;
+  // On a shareable craft that is on, only what Artificer's Orbs still add.
+  const from = settled ? sockets : 0, to = settled ? Math.max(sockets, socketsFor(item)) : most;
+  $('sockets').replaceChildren(...Array.from({ length: to - from + 1 }, (_, i) => from + i).map(n =>
+    new Option(settled && n > sockets ? `${n} · ${n - sockets} × ${artificersOrb.name}` : String(n), String(n))));
   $('sockets').value = String(sockets);
-  $('sockets').disabled = Boolean(item.reveal);
-  // One select per socket. Each rune fits once ("Limited to 1"); a
-  // socket-bound one stays, Astrid's can only be swapped for another rune.
+  $('sockets').disabled = Boolean(item.reveal) || (settled && to === from);
+  // One select per socket. Each rune fits once ("Limited to 1"). All of
+  // them are socket-bound since 1.0; one the data does not mark so could be
+  // swapped for another rune, an ordinary one too (shown as no craft rune).
   const available = pageRunes(), list = runesOf(item);
   $('socket-slots').replaceChildren(...list.map((id, i) => {
     const wrap = element('div'), select = element('select'), label = element('label', t('socket.n', i + 1));
     select.id = `socket-${i}`; label.htmlFor = select.id;
-    // Astrid's Creativity can be swapped for any rune, an ordinary one too
-    // (shown as no craft rune): the usual way to keep a second crafted
-    // modifier after crafting it. A socket-bound rune cannot be swapped.
     const empty = new Option(id ? t('rune.ordinary') : t('rune.none'), ''); empty.disabled = Boolean(id && runes[id]?.bound);
     select.append(empty, ...available.map(([rid, r]) => {
       const option = new Option(`${r.name} · ${runeShort(r)}`, rid);
@@ -218,7 +257,12 @@ function renderItem() {
   $('rarity').value = item.rarity;
   $('ilvl').value = item.ilvl;
   $('quality').value = qualityOf(item);
-  for (const id of ['rarity','item-class','variant','ilvl','quality','clear','reset']) $(id).disabled = Boolean(item.reveal);
+  $('base-cost').value = baseCost ?? '';
+  for (const id of ['item-class','variant','ilvl']) $(id).disabled = Boolean(item.reveal) || Boolean(share && history.length);
+  $('quality').disabled = Boolean(item.reveal) || Boolean(share && history.length && !qualityRoom(item));
+  for (const id of ['clear','reset']) $(id).disabled = Boolean(item.reveal);
+  $('rarity').disabled = Boolean(item.reveal || share);
+  $('clear').hidden = $('undo').hidden = $('rarity-hint').hidden = Boolean(share);
   // Jewellery quality comes only from catalysts.
   if (jewelleryPages.includes(item.base)) { $('quality').disabled = true; $('quality').title = t('quality.catalystOnly'); } else $('quality').title = '';
   $('item-card').className = 'item-card ' + item.rarity;
@@ -230,12 +274,12 @@ function renderItem() {
   $('item-name').textContent = base?.name || itemLabel(item.base);
   $('item-class-label').textContent = itemLabel(item.base);
   $('rarity-label').textContent = item.rarity;
-  renderProps(base);
+  renderProps(item, $('item-props'), $('item-runes'));
   $('prefix-count').textContent = `${count(item, 'Prefix')} / ${sideLimit(item, 'Prefix')}`;
   $('suffix-count').textContent = `${count(item, 'Suffix')} / ${sideLimit(item, 'Suffix')}`;
   $('crafted-count').textContent = `${item.mods.filter(isCrafted).length} / ${craftedLimit(item)}`;
-  // More crafted modifiers than the limit is legal (crafted with Astrid's
-  // Creativity, which was then swapped out); no more can be added.
+  // An item from before 1.0 may have more crafted modifiers than the limit
+  // (Astrid's Creativity could be swapped out then); no more can be added.
   $('crafted-summary').classList.toggle('full', item.mods.filter(isCrafted).length >= craftedLimit(item));
   $('crafted-summary').title = t('crafted.hint');
   const mods = $('item-mods'); mods.replaceChildren();
@@ -275,9 +319,8 @@ function renderItem() {
   // range. A click on a line opens its roll editor and remove button.
   let lastSide = '';
   sortedMods(item).forEach(({ mod, index }) => {
-    const kind = mod.forgemark ? 'forgemark' : mod.unrevealed ? 'unrevealed' : mod.fractured ? 'fractured' : isCrafted(mod) ? 'crafted' : isDesecrated(mod) ? 'desecrated' : 'explicit';
     const legacy = isRetired(mod, data());
-    const row = element('div', undefined, `item-mod ${kind}${isDesecrated(mod) && kind !== 'desecrated' ? ' desecrated-bg' : ''}${legacy ? ' retired' : ''}`);
+    const row = element('div', undefined, `item-mod ${modClasses(mod)}${legacy ? ' retired' : ''}`);
     row.dataset.index = String(index);
     const key = `${mod.affix}:${mod.source_id}`;
     row.append(element('span', mod.affix !== lastSide ? mod.affix : '', 'mod-side'));
@@ -307,7 +350,7 @@ ${t('mod.retired')}` : '');
     if (openMod === key && !mod.unrevealed) {
       const editor = element('div', undefined, 'mod-editor');
       editor.append(element('small', text.title));
-      mod.ranges.forEach((range, rangeIndex) => {
+      if (!share) mod.ranges.forEach((range, rangeIndex) => {
         const input = element('input'); input.type = 'number'; input.min = range.min; input.max = range.max;
         input.step = Number.isInteger(range.min) && Number.isInteger(range.max) ? '1' : '.01';
         input.value = mod.values[rangeIndex];
@@ -330,7 +373,7 @@ ${t('mod.retired')}` : '');
       remove.setAttribute('aria-label', t('mod.removeAria', mod.name));
       remove.disabled = Boolean(item.reveal);
       remove.onclick = () => { openMod = ''; commit(removeMod(item, index), t('mod.removed', mod.name, item.rarity)); };
-      editor.append(remove);
+      if (!share) editor.append(remove);
       row.append(editor);
     }
     mods.append(row);
@@ -348,17 +391,15 @@ ${t('mod.retired')}` : '');
   $('undo').disabled = !undo.length;
   $('reset').disabled = Boolean(item.reveal) || (item.rarity === 'Normal' && !item.mods.length && !history.length);
   const visibleHistory = history;
-  const cost = summarize(visibleHistory);
+  const spent = summarize(visibleHistory);
   // Big totals read in Divine: the current Divine price converts them (the
   // operations keep the Exalted prices of when they were used).
-  const divine = divineEx();
-  $('cost-total').textContent = `${exText(cost.total)} Exalted${divine ? ` · ${num(cost.total / divine, 2)} Divine` : ''}${cost.unknown ? t('cost.unknown', cost.unknown) : ''}`;
+  const divine = divineEx(), cost = withBase(spent.total, baseCost, divine);
+  $('cost-total').textContent = costLine(spent, cost, baseCost, divine);
   $('cost-rate').textContent = divine ? t('cost.rate', exText(divine)) : '';
   $('price-info').textContent = prices.generated_at ? t('price.info', prices.league, new Date(prices.generated_at).toLocaleString(locale())) : t('price.waiting');
   $('price-check').disabled = Boolean(item.reveal);
-  $('cost-breakdown').replaceChildren();
-  for (const row of cost.rows) $('cost-breakdown').append(element('li',`${row.quantity} × ${row.name} · ${exText(row.cost_ex)} Ex` +
-    `${divine && row.cost_ex >= divine ? ` (${num(row.cost_ex / divine, 2)} div)` : ''}${row.unknown ? t('cost.missing') : ''}`));
+  $('cost-breakdown').replaceChildren(...costRows(spent, cost, baseCost, divine).map(text => element('li', text)));
   $('history').replaceChildren();
   for (const entry of visibleHistory) {
     const li = element('li'); const time = element('time', new Date(entry.time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }));
@@ -369,11 +410,22 @@ ${t('mod.retired')}` : '');
   if (!visibleHistory.length) $('history').append(element('li', t('history.empty')));
 }
 
+// The cost as it reads, for the craft and for a shared one: the total, then
+// the base and each currency.
+const costLine = (spent, cost, base, divine) => `${exText(cost.total)} Exalted${divine ? ` · ${num(cost.total / divine, 2)} Divine` : ''}` +
+  `${cost.base === null ? ` + ${num(base, 2)} Divine` : ''}${spent.unknown ? t('cost.unknown', spent.unknown) : ''}`;
+const costRows = (spent, cost, base, divine) => [
+  ...(base === null ? [] : [`${t('cost.base')} · ${num(base, 2)} Divine${cost.base === null ? '' : ` (${exText(cost.base)} Ex)`}`]),
+  ...spent.rows.map(row => `${num(row.quantity, 0)} × ${row.name} · ${exText(row.cost_ex)} Ex` +
+    `${divine && row.cost_ex >= divine ? ` (${num(row.cost_ex / divine, 2)} div)` : ''}${row.unknown ? t('cost.missing') : ''}`),
+];
+
 // The base's numbers as the game would show them; a number that its
 // modifiers or quality changed is coloured like the game's augmented values.
-function renderProps(base) {
-  const props = $('item-props'); props.replaceChildren();
-  const stats = baseStats(base, { ...item, quality: qualityOf(item) });
+function renderProps(state, props, runeLines) {
+  const base = currentBase(state);
+  props.replaceChildren(); runeLines.replaceChildren();
+  const stats = baseStats(base, { ...state, quality: qualityOf(state) });
   const plain = baseStats(base, { mods: [], quality: 0 });
   const line = (label, value, changed, className) => {
     const row = element('div', undefined, className);
@@ -394,18 +446,17 @@ function renderProps(base) {
       line('DPS', `${num(stats.dps, 1)} (P ${num(stats.pdps, 1)} · E ${num(stats.edps, 1)})`, false, 'dps');
     }
   }
-  if (item.catalyst?.quality) line(`Quality (${catalystTypes[item.catalyst.id]?.label || '?'} Modifiers)`, `+${item.catalyst.quality}%`, true);
-  if (socketsOf(item)) line('Sockets', Array(socketsOf(item)).fill('S').join(' '), false);
-  line('Item Level', item.ilvl, false);
-  const runeLines = $('item-runes'); runeLines.replaceChildren();
+  if (state.catalyst?.quality) line(`Quality (${catalystTypes[state.catalyst.id]?.label || '?'} Modifiers)`, `+${state.catalyst.quality}%`, true);
+  if (socketsOf(state)) line('Sockets', Array(socketsOf(state)).fill('S').join(' '), false);
+  line('Item Level', state.ilvl, false);
   // A base that moves the affix limits shows it as its implicit does in game.
   (base?.slots || []).forEach((change, i) => {
     if (!change) return;
     const side = i ? 'Suffix' : 'Prefix';
     runeLines.append(element('div', `${change > 0 ? '+' : ''}${change} ${side} Modifier${Math.abs(change) > 1 ? 's' : ''} allowed`, 'rune'));
   });
-  for (const text of item.runeStats || []) runeLines.append(element('div', text, 'rune'));
-  for (const id of runesOf(item)) if (runes[id]) {
+  for (const text of state.runeStats || []) runeLines.append(element('div', text, 'rune'));
+  for (const id of runesOf(state)) if (runes[id]) {
     const line = element('div', runes[id].text, 'rune'); line.title = runes[id].name; runeLines.append(line);
   }
   const req = base ? requirementLine(base.req || {}) : '';
@@ -420,24 +471,7 @@ const divineEx = () => {
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
-// "99(92-100)%": the roll with its range, as the game's advanced copy shows it.
-const rolledWithRange = mod => {
-  let i = 0;
-  return mod.text.replace(/\((-?\d+(?:\.\d+)?)[—–](-?\d+(?:\.\d+)?)\)/g, (all, min, max) => {
-    const value = mod.values?.[i++];
-    return value === undefined ? all : min === max ? String(value) : `${value}(${min}-${max})`;
-  }).replace(/<br\s*\/?\s*>/gi, '\n');
-};
 let openMod = '';
-// A Forgemark's line on the item: its kind, and what it holds until it opens.
-const vialName = vial => vial ? vial[0].toUpperCase() + vial.slice(1) : '';
-function forgeLabel(mod) {
-  const mark = mod.forgemark;
-  if (mark.mark === 'upgrade') return `${mod.name} · ${rolledWithRange(mark.was)}`;
-  if (mark.mark === 'bloodmark') return `${mod.name} · ${vialName(mark.vial)}`;
-  return mod.name + (mark.minimum ? t('forge.minShort', mark.minimum) : '');
-}
-
 function payment(id,rule) {
   const usage = usageEntry(id,rule.name,prices);
   if (Object.hasOwn(priceOverrides,id)) { usage.unit_ex = priceOverrides[id]; usage.source = 'user'; }
@@ -644,7 +678,7 @@ function renderBench() {
   const box = $('reveal-choices');
   box.append(element('h3', t('forge.waiting', marks.length)), element('p', t('forge.waitingHint'), 'hint'));
   const open = element('button', t('forge.reforge'), 'primary');
-  open.onclick = () => attempt(() => commit(reforge(item, data()), t('forge.done', marks.length)));
+  open.onclick = () => attempt(() => commit(reforge(item, data()), t('forge.done', marks.length), null, { op: 'reforge' }));
   box.append(open);
 }
 function renderWell() {
@@ -655,12 +689,12 @@ function renderWell() {
     item.reveal.choices.forEach((m,i) => {
       const button = element('button',`${m.affix === 'Prefix' ? 'P' : 'S'}${m.tier} · ${rolledText(m)}`);
       button.setAttribute('aria-label',t('reveal.option', i+1));
-      button.onclick = () => commit(revealChoice(item,i),t('reveal.picked', m.name));
+      button.onclick = () => commit(revealChoice(item,i),t('reveal.picked', m.name), null, { op: 'reveal-pick' });
       box.append(button);
     });
     if (item.reveal.echo && !item.reveal.rerolled) {
       const reroll = element('button', t('reveal.reroll'), 'reroll');
-      reroll.onclick = () => attempt(() => commit(rerollReveal(item,data()), t('reveal.rerolled')));
+      reroll.onclick = () => attempt(() => commit(rerollReveal(item,data()), t('reveal.rerolled'), null, { op: 'reveal-reroll' }));
       box.append(reroll);
     }
     return;
@@ -680,7 +714,7 @@ function renderWell() {
   open.onclick = () => attempt(() => {
     const echo = echoChosen && rules[echoId];
     commit(startReveal(item, data(), { echo: Boolean(echo) }), echo ? t('reveal.openedEcho') : t('reveal.opened'),
-      echo ? payment(echoId, rules[echoId]) : null);
+      echo ? payment(echoId, rules[echoId]) : null, { op: 'reveal' });
     echoChosen = false;
   });
   box.append(open);
@@ -826,7 +860,7 @@ function renderPools() {
   $('pool').value = pool;
   const rune = pageRunes().find(([, r]) => r.pool === pool)?.[1];
   // A pool that came with the data brings its own note.
-  const note = dataPoolIds(dataPools).includes(pool) ? poolText(dataPools[pool], 'hint', currentLang()) : '';
+  const note = dataPoolIds(dataPools).includes(pool) ? poolText(dataPools[pool], 'hint', currentLang()) : pool === 'desecrated' ? t('pool.desecrated') : '';
   $('pool-hint').hidden = !rune && !note;
   if (rune) $('pool-hint').textContent = rollPools(item).includes(pool) ? t('pool.runeActive', rune.name) : t('pool.runeInactive', rune.name);
   else if (note) $('pool-hint').textContent = note;
@@ -863,12 +897,22 @@ const pct = p => `${num(p * 100, p < 0.001 ? 4 : 3)}%`;
 
 // A modifier added from the list. One that only a currency with a fractured
 // result gives (Essence of the Breach's quality, Contempt's extra affix)
-// comes fractured, as it does when crafted.
+// comes fractured, as it does when crafted; one from the Desecrated list is
+// a Desecrated modifier, whichever pool it is from.
 function addByHand(row) {
   if (row.pool === 'bloodmark' && item.mods.some(m => m.pool === 'bloodmark' || m.forgemark?.mark === 'bloodmark')) throw new Error(t('err.oneBloodmark'));
-  const next = manualAdd(item, row);
-  if (row.pool !== 'bloodmark' && !comesFractured(row, specials)) return next;
-  return { ...next, mods: next.mods.map((m, i) => i === next.mods.length - 1 ? { ...m, fractured: true } : m) };
+  const next = manualAdd(item, row), marks = {
+    ...(row.pool === 'bloodmark' || comesFractured(row, specials) ? { fractured: true } : {}),
+    ...(pool === 'desecrated' ? { desecrated: true } : {}) };
+  return { ...next, mods: next.mods.map((m, i) => i === next.mods.length - 1 ? { ...m, ...marks } : m) };
+}
+
+// Why the list cannot put a row on the item (at: the affix it would take the
+// place of, -1 for none). An item holds one Desecrated modifier, revealed or not.
+function listReason(row, at) {
+  const rest = at >= 0 ? removeMod(item, at) : item;
+  const desecrates = pool === 'desecrated' && (at < 0 || row.pool === 'desecrated');
+  return manualReason(rest, row) || (desecrates && rest.mods.some(isDesecrated) ? t('err.hasDesecrated') : '');
 }
 
 // A mark beside a weight no source is sure of: "?" unknown (every source gives
@@ -900,7 +944,8 @@ function renderMods() {
   if (mode === 'desecrate' && specials[specialSelected]) listEffects = effectsFor('desecrate',specialSelected,specials[specialSelected]);
   if (mode === 'desecrate' && item.reveal?.effects) listEffects = item.reveal.effects;
   if (mode === 'basic') listEffects = effectsFor('basic',selected,rules[selected]);
-  // With the base source, a socketed rune's modifiers are listed with it.
+  // With the base source, a socketed rune's modifiers are listed with it; with
+  // the Desecrated one, everything a Desecrated modifier can become.
   const shown = listedPools(item, pool);
   const rows = filterOmenRows(data().mods.filter(m => shown.includes(m.pool) && ['Prefix', 'Suffix'].includes(m.affix) &&
     (!['essence','perfect_essence'].includes(pool) || Object.values(specials).some(r => r.operation === 'essence' &&
@@ -908,7 +953,7 @@ function renderMods() {
   // The base pool and a socketed rune's pool roll together, so their odds
   // are shares of the combined weight; a rune pool without its rune cannot roll,
   // and nothing rolls a pool that came with the data (pools.mjs).
-  const pools = rollPools(item).includes(pool) ? rollPools(item) : [pool];
+  const pools = rollPools(item).includes(pool) ? rollPools(item) : shown;
   let potential = dataPoolIds(dataPools).includes(pool) || (Object.values(runes).some(r => r.pool === pool) && !rollPools(item).includes(pool)) ? []
     : filterOmenRows(candidates(item, data(), { pool: pools, rarity: 'Rare' }),listEffects);
   if (listEffects.catalyse) potential = catalystBoost(item, potential);
@@ -938,6 +983,10 @@ function renderMods() {
         const tag = element('span', rune.label, 'family-pool');
         tag.title = t('pool.runeActive', rune.name);
         summary.append(tag);
+      } else if (from === 'desecrated' && shown.length > 1) {
+        const tag = element('span', 'Desecrated', 'family-pool');
+        tag.title = t('pool.onlyDesecrated');
+        summary.append(tag);
       }
       summary.append(element('span', (existing ?
         t('family.onItem', visibleRow?.tier ? tierTag(visibleRow) : existing.name) : t('family.tiers', mods.length)) +
@@ -959,7 +1008,7 @@ function renderMods() {
         facts.append(` · ${share}`);
         description.append(facts);
         const button = element('button', active ? '✓' : existing ? '↔' : '+');
-        const reason = manualReason(existing ? removeMod(item, existingIndex) : item, row);
+        const reason = share ? t('share.noHand') : listReason(row, existingIndex);
         button.disabled = active || Boolean(reason);
         button.title = active ? t('tier.onItem') : reason || (existing ? t('tier.replace') : t('tier.add'));
         button.setAttribute('aria-label', t('tier.aria', row.name, tierTag(row), t(active ? 'tier.aria.on' : existing ? 'tier.aria.replace' : 'tier.aria.add')));
@@ -968,7 +1017,7 @@ function renderMods() {
         entry.append(element('span', tierTag(row), 'tier-id'), description, button);
         // ◎ makes this line and tier the Chaos simulation's target; only rows a
         // Chaos Orb can roll (the base pool and socketed rune pools) have it.
-        if (rollPools(item).includes(row.pool)) {
+        if (pool !== 'desecrated' && rollPools(item).includes(row.pool)) {
           const aim = simTarget && lineKey(row) === simTarget.key && row.tier === simTarget.tier;
           const goal = element('button', '◎', `sim-aim${aim ? ' active' : ''}`);
           goal.title = t('sim.setTarget'); goal.setAttribute('aria-label', t('sim.setTargetAria', row.name, row.tier));
@@ -987,7 +1036,7 @@ function renderMods() {
 function render() { if (ready) {
   if (held && mode === 'essence' && held.id !== specialSelected) drop();
   $('basic-controls').hidden = mode !== 'basic'; $('special-controls').hidden = mode === 'basic';
-  renderItem(); renderSpecials(); renderReveal(); renderCurrencies(); renderMods(); renderSim(); renderLibrary(); markTarget();
+  renderShare(); renderItem(); renderSpecials(); renderReveal(); renderCurrencies(); renderMods(); renderSim(); renderLibrary(); markTarget();
 } }
 
 // Switching class or defence type starts a new item, like the old base picker.
@@ -995,7 +1044,7 @@ async function switchPage(page, baseName) {
   if (!pages[page] || page === item.base) return;
   try {
     await load(page);
-    commit({ ...createItem(page), ilvl: item.ilvl, quality: jewelleryPages.includes(item.base) ? undefined : qualityOf(item), baseName }, t('class.changed'), null, true);
+    commit({ ...createItem(page), ilvl: item.ilvl, quality: jewelleryPages.includes(item.base) ? undefined : qualityOf(item), baseName }, t('class.changed'), null, { newSession: true, shared: share });
   } catch (error) { status(error.message, 'error'); renderItem(); }
 }
 $('item-class').onchange = () => {
@@ -1011,17 +1060,22 @@ function setRune(index, id) {
     const list = runesOf(item), rune = runes[id], current = runes[list[index]];
     if (current?.bound || (id && list.includes(id)) || (!rune && !current)) { renderItem(); return; }
     list[index] = rune ? id : '';
-    // Crafted modifiers already on the item stay when Astrid's goes.
     commit(withRunes({ ...item, sockets: socketsOf(item) }, list), rune ? t('rune.socketed', rune.name) : t('rune.swapped', current.name),
-      rune ? payment(id, rune) : null);
+      rune ? payment(id, rune) : null, { op: 'rune' });
   });
 }
+// How many sockets Artificer's Orbs can bring the item to, and whether its
+// quality currency still raises it (neither does once it is locked).
+const socketsFor = state => isLocked(state) ? 0 : orbSockets(classOf(state.base)?.id, maxSockets(state.base));
+const qualityRoom = state => !isLocked(state) && Boolean(qualityOrb(data())) && qualityOf(state) < maxQuality(state);
 // A socket-bound rune keeps its socket: the count cannot go below one.
 $('sockets').onchange = () => attempt(() => {
   const value = Number($('sockets').value);
   const list = runesOf(item);
   if (list.slice(value).some(Boolean)) { $('sockets').value = String(socketsOf(item)); throw new Error(t('sockets.runeBound')); }
-  commit(withRunes({ ...item, sockets: value }, list.slice(0, value)), t('sockets.set', value));
+  const next = withRunes({ ...item, sockets: value }, list.slice(0, value));
+  if (share && history.length) commit(next, t('used', artificersOrb.name), { ...payment(artificersOrb.id, artificersOrb), quantity: value - socketsOf(item) }, { op: 'socket' });
+  else commit(next, t('sockets.set', value));
 });
 // The base picker searches every defence type of the class. A base of the
 // same page changes only the numbers (the modifier pool is the page's); one
@@ -1103,8 +1157,21 @@ $('base-search').onkeydown = event => {
 document.addEventListener('mousedown', event => { if (!event.target.closest('.base-picker')) closeBasePicker(); });
 $('quality').onchange = () => attempt(() => {
   const value = Number($('quality').value);
+  if (share && history.length) {
+    if (!Number.isInteger(value) || value <= qualityOf(item) || value > maxQuality(item)) { $('quality').value = qualityOf(item); throw new Error(t('quality.raiseOnly', maxQuality(item))); }
+    // How much one adds is not known for sure, so none is counted.
+    commit({ ...item, quality: value }, t('quality.raised', value, qualityOrb(data())), null, { op: 'quality' });
+    return;
+  }
   if (!Number.isInteger(value) || value < 0 || value > maxQuality(item) + infuserBeyond) { $('quality').value = qualityOf(item); throw new Error(t('quality.invalid', maxQuality(item) + infuserBeyond)); }
   commit({ ...item, quality: value }, t('quality.set', value));
+});
+// Not a step of the craft: it can be given, or put right, at any time.
+$('base-cost').onchange = () => attempt(() => {
+  const text = $('base-cost').value, value = text === '' ? null : baseCostOf(Number(text));
+  if ((text === '' && $('base-cost').validity.badInput) || (text !== '' && value === null)) { $('base-cost').value = baseCost ?? ''; throw new Error(t('price.invalid')); }
+  baseCost = value;
+  renderItem(); persist();
 });
 $('rarity').onchange = () => attempt(() => {
   const value = $('rarity').value;
@@ -1117,11 +1184,54 @@ $('ilvl').onchange = () => attempt(() => {
   commit({ ...item, ilvl: value }, t('ilvl.set', value));
 });
 $('clear').onclick = () => commit(clearMods(item), t('cleared', item.rarity));
-$('reset').onclick = () => commit({ ...createItem(item.base), ilvl: item.ilvl, baseName: item.baseName, quality: qualityOf(item), sockets: socketsOf(item) }, t('reset.done'),null,true);
-$('undo').onclick = () => {
+$('reset').onclick = () => {
+  if (!share) { commit({ ...createItem(item.base), ilvl: item.ilvl, baseName: item.baseName, quality: qualityOf(item), sockets: plainSockets(item) }, t('reset.done'), null, { newSession: true }); return; }
+  // The next attempt starts where this one did, not with the quality or
+  // socket this one gained.
+  const start = history.length ? history.at(-1).before : snapshot(item);
+  commit({ ...createItem(item.base), ilvl: start.ilvl, baseName: item.baseName, quality: start.quality, sockets: start.sockets }, t('reset.done'), null,
+    { newSession: true, shared: history.length ? nextAttempt(share, baseKey()) : share });
+};
+// A socket a Vaal Orb added past the class's most is not the base's own.
+const plainSockets = state => Math.min(socketsOf(state), maxSockets(state.base));
+
+// ---- Shareable craft ---------------------------------------------------
+const baseKey = (state = item) => `${state.base}|${currentBase(state)?.name || ''}`;
+function renderShare() {
+  $('share-bar').classList.toggle('on', Boolean(share));
+  $('share-title').textContent = share ? t('share.on') : t('share.off');
+  $('share-detail').textContent = !share ? t('share.offHint')
+    : history.length ? [t('share.attempt', attemptOf(share, baseKey())), t('lib.steps', history.length)].join(' · ') : t('share.setup');
+  $('share-toggle').textContent = share ? t('share.leave') : t('share.start');
+  $('share-toggle').title = share ? t('share.leaveHint') : '';
+  $('share-toggle').disabled = Boolean(simBusy || simPending || (share && item.reveal));
+  $('design-note').textContent = share ? t('share.designNote') : t('design.note');
+  $('sim-share-note').hidden = $('share').hidden = !share;
+  $('share').disabled = !history.length || Boolean(item.reveal || simBusy || simPending);
+  $('share').title = !history.length ? t('share.noSteps') : item.reveal ? t('err.pendingReveal') : t('share.open');
+}
+$('share-toggle').onclick = () => {
   if (simBusy || simPending) return;
+  if (!share) {
+    const base = createItem(item.base);
+    commit({ ...base, ilvl: item.ilvl, baseName: item.baseName, quality: Math.min(qualityOf(item), maxQuality({ ...base, baseName: item.baseName })), sockets: plainSockets(item) },
+      t('share.started'), null, { newSession: true, shared: newShare() });
+    return;
+  }
+  // The shareable craft stays among the saved ones at its last step; the
+  // item goes on as an ordinary craft.
+  const steps = history.length;
+  autoSaveCurrent();
+  share = null; undo = []; savedId = '';
+  render(); persist(); status(steps ? t('share.left') : t('share.leftEmpty'));
+};
+
+$('undo').onclick = () => {
+  if (simBusy || simPending || share) return;
   const last = undo.pop(); if (!last) return;
   item = last.item; history = last.history; sessionStart = last.sessionStart; activeOmens = last.activeOmens;
+  if (Object.hasOwn(last, 'baseCost')) baseCost = baseCostOf(last.baseCost);
+  if (Object.hasOwn(last, 'savedId')) savedId = last.savedId;
   render(); status(t('undo.done')); persist();
 };
 $('special').onchange = () => { specialSelected = $('special').value; specialRemember[mode] = specialSelected; render(); persist(); };
@@ -1156,7 +1266,7 @@ $('apply').onclick = () => attempt(() => {
   const rule = rules[selected];
   if (selected === 'vaal-orb') {
     const result = corrupt(item, data(), corruptContext());
-    commit(result.item, t(`vaal.done.${result.outcome}`, result.detail), [payment(selected, rule)]);
+    commit(result.item, t(`vaal.done.${result.outcome}`, result.detail), [payment(selected, rule)], { op: `vaal-${result.outcome}` });
     return;
   }
   const effects = effectsFor('basic',selected,rule), payments = operationPayments('basic',selected,rule);
@@ -1306,9 +1416,10 @@ async function importCopied(copied) {
     if (/^Sanctified$/m.test(copied.raw)) next.sanctified = true;
     else if (/^Corrupted$/m.test(copied.raw)) next.corrupted = true;
     mode = 'basic'; pool = 'normal'; $('pool').value = pool;
+    const left = share && history.length;
     commit(next, t('import.done', itemLabel(where.page), next.mods.length) +
       (unmatched.length ? t('import.unmatched', unmatched.length, unmatched.join(', ')) : '') +
-      (where.guessed ? t('import.guessed') : ''), null, true);
+      (where.guessed ? t('import.guessed') : '') + (left ? t('share.kept') : ''), null, { newSession: true, fromGame: true });
     if (unmatched.length || where.guessed) status($('status').textContent, 'error');
   } catch (error) { status(error.message, 'error'); }
 }
@@ -1476,6 +1587,8 @@ async function watchSim() {
   // The result stays on the card (and the page locked) until it is kept or
   // reverted; only "keep" records it, with every orb and omen in the cost.
   simBusy = ''; simPending = { before, state, orbs, ids };
+  // Reverting would be an undo: on a shareable craft the run stays.
+  if (share) { keepSim(); return; }
   $('sim-pending-text').textContent = t(`sim.watch.${end}`, num(orbs, 0));
   $('sim-keep').disabled = !orbs;
   render();
@@ -1485,16 +1598,111 @@ $('sim-orb').onchange = () => { simOrb = $('sim-orb').value; persist(); render()
 $('sim-run').onclick = () => void runSim();
 $('sim-watch').onclick = () => void watchSim();
 $('sim-stop').onclick = () => { simStop = true; };
-$('sim-keep').onclick = () => {
+function keepSim() {
   if (!simPending) return;
   const { before, state, orbs, ids } = simPending; simPending = null; item = before; $('sim-progress').textContent = '';
+  if (!orbs) { render(); return; }
   const usages = ids.map(id => ({ ...payment(id, rules[id] || omens[id]), quantity: orbs }));
-  commit(state, t('sim.kept', num(orbs, 0), rules[simOrb].name), usages);
-};
+  commit(state, t('sim.kept', num(orbs, 0), rules[simOrb].name), usages, { op: 'simulate' });
+}
+$('sim-keep').onclick = keepSim;
 $('sim-revert').onclick = () => {
-  if (!simPending) return;
+  if (!simPending || share) return;
   item = simPending.before; simPending = null; $('sim-progress').textContent = ''; render(); status(t('sim.reverted'));
 };
+
+// ---- Sharing -------------------------------------------------------------
+// What a reader's app knows of a shared craft's ids: this one's own data.
+const ruleOf = id => rules[id] || omens[id] || specials[id] || runes[id] || (id === artificersOrb.id ? artificersOrb : null);
+const viewer = createViewer({
+  element, gameNow: () => gameVersion,
+  nameOf: id => ruleOf(id)?.name || id.replace(/-/g, ' '),
+  iconOf: id => ruleOf(id)?.icon ? iconElement(ruleOf(id).icon) : null,
+  classOf: state => itemLabel(state.base),
+  renderProps,
+  costOf: view => costOf(view),
+  closed: () => community.reader(),
+});
+// A shared craft at the reader's own prices, whatever they were when it was
+// made. short is the total alone, in the unit it reads best in.
+function costOf(view) {
+  const spent = summarize([{ usages: usedOver(view.steps).map(({ id, n }) => ({ ...payment(id, { name: ruleOf(id)?.name || id }), quantity: n })) }]);
+  const divine = divineEx(), cost = withBase(spent.total, view.baseCost, divine);
+  const short = `${divine && cost.total >= divine ? `${num(cost.total / divine, 1)} Divine` : `${exText(cost.total)} Exalted`}${spent.unknown ? ' + ?' : ''}`;
+  return { short, total: costLine(spent, cost, view.baseCost, divine), rows: costRows(spent, cost, view.baseCost, divine) };
+}
+// The app's service, by name (CraftApp.svelte): a question under a number, the
+// answer under the same one.
+let asked = 0;
+const answers = new Map();
+function server(call, ...args) {
+  return new Promise((resolve, reject) => {
+    const id = ++asked, timer = setTimeout(() => { answers.delete(id); reject(new Error(t('share.noAnswer'))); }, 40000);
+    answers.set(id, ({ result, error }) => { clearTimeout(timer); answers.delete(id); if (error) reject(new Error(error)); else resolve(result); });
+    parent.postMessage({ type: 'craft-server', id, call, args }, location.origin);
+  });
+}
+async function askGame() {
+  try {
+    const version = await server('game');
+    if (!validGame(version) || version === gameVersion) return;
+    gameVersion = version; viewer.refresh(); community.refresh();
+  } catch { /* not in the app: no version */ }
+}
+$('share').onclick = () => {
+  if (!share || $('share').disabled) return;
+  drop();
+  const craft = share, text = share.text;
+  let account = null, sending = false, outcome = null;
+  // Through the shared form and back, so that this is what readers get.
+  const written = () => JSON.stringify(buildDoc({ item, history, baseCost }, { baseName: craftName(), attempt: attemptOf(craft, baseKey()), game: craft.game || gameVersion, built: manifest?.built_at_utc || '', notes: text.notes }));
+  const first = written(), changed = () => { outcome = null; persist(); };
+  const askAccount = async () => { try { account = await server('account'); } catch { account = ''; } viewer.say(); };
+  viewer.show(readDoc(JSON.parse(first), data()), { name: text.name, description: text.description, editing: {
+    set: change => { Object.assign(text, change); changed(); },
+    note: (step, value) => { if (cleanText(value)) text.notes[step] = value; else delete text.notes[step]; changed(); },
+    reason() {
+      const label = t(craft.published ? 'share.update' : 'share.button');
+      if (history.length > limits.steps || new Blob([first]).size > limits.bytes) return { label, text: t('share.tooLong', limits.steps), error: true };
+      if ([text.name, text.description, ...Object.values(text.notes)].some(line => textReason(line, limits.description) === 'link')) return { label, text: t('share.noLinks'), error: true };
+      if (account === '') return { label, text: t('share.needAccount'), connect: true };
+      if (!cleanText(text.name)) return { label, text: t('share.needName') };
+      if (account === null || sending) return { label, text: sending ? t('share.sending') : '' };
+      return outcome ? { ...outcome, label, ready: true } : { label, text: t(craft.published ? 'share.updateHint' : 'share.consent', account), ready: true };
+    },
+    connect: () => void server('connect').catch(() => {}),
+    async send() {
+      sending = true; outcome = null; viewer.say();
+      try {
+        const listing = await server('share', craft.published || '', { name: cleanText(text.name), description: cleanText(text.description) }, written());
+        craft.published = listing.id; outcome = { text: t('share.done') };
+        persist();
+      } catch (error) { outcome = { text: t('com.failed', error.message), error: true }; }
+      sending = false; viewer.say();
+    },
+    closed: () => { shareWindow = null; renderLibrary(); },
+  } });
+  shareWindow = { focus: () => { if (account === '') void askAccount(); } };
+  void askAccount();
+};
+// Back from the settings, where the account is connected.
+let shareWindow = null;
+window.addEventListener('focus', () => { shareWindow?.focus(); void askGame(); });
+
+const community = createCommunity({
+  element, server, load, gameNow: () => gameVersion, costOf: view => costOf(view),
+  classes: () => classes,
+  knows: page => Boolean(pages[page]),
+  show: (view, about) => viewer.show(view, about),
+  close: () => viewer.close(),
+  // The reader's own craft, from the same empty base.
+  async start(doc) {
+    await load(doc.page);
+    commit({ ...createItem(doc.page), ilvl: doc.start.ilvl, baseName: doc.base, quality: doc.start.quality, sockets: doc.start.sockets }, t('read.tried', doc.base), null, { newSession: true });
+  },
+  removed: id => { if (share?.published === id) { delete share.published; persist(); } },
+});
+$('community-open').onclick = () => { if (simBusy || simPending) return; drop(); community.open(); };
 
 // ---- Craft library -------------------------------------------------------
 // Crafts saved by hand, and the craft a new one replaces (reset, class change,
@@ -1502,27 +1710,33 @@ $('sim-revert').onclick = () => {
 // Nothing is written before the list has been read, so a slow start cannot
 // overwrite the file with an empty list.
 let library = [], libraryLoaded = false;
-const craftState = () => ({ item, history, sessionStart });
+const craftState = () => ({ item, history, sessionStart, share, baseCost });
 const craftName = () => currentBase()?.name || itemLabel(item.base);
-const libraryEntry = (name, auto) => entryFor(craftState(), { name, auto, baseName: craftName(), costEx: summarize(history).total || null });
+const craftCost = () => withBase(summarize(history).total, baseCost, divineEx()).total || null;
+const libraryEntry = (name, auto) => entryFor(craftState(), { name, auto, baseName: craftName(), costEx: craftCost() });
 function saveLibrary() {
   if (parent !== window) parent.postMessage({ type: 'craft-library-save', data: JSON.stringify(library) }, location.origin);
 }
+// A shareable craft has one saved copy, brought up to its last step here:
+// a copy from an earlier one would be an undo.
 function autoSaveCurrent() {
-  if (!libraryLoaded || !history.length || library.some(entry => sameCraft(entry, craftState()))) return;
-  library = addEntry(library, libraryEntry(t('lib.autoName', craftName()), true));
+  if (!libraryLoaded || !history.length) return;
+  const kept = share && library.find(entry => entry.id === share.id);
+  if (kept ? sameCraft(kept, craftState()) : !share && library.some(entry => sameCraft(entry, craftState()))) return;
+  library = addEntry(library, kept ? libraryEntry(kept.name, kept.auto) : libraryEntry(t('lib.autoName', craftName()), true));
   saveLibrary();
 }
 const shortTime = iso => new Date(iso).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
 function renderLibrary() {
   const list = $('lib-list'); list.replaceChildren();
-  $('lib-save').disabled = !libraryLoaded || Boolean(simBusy || simPending);
+  $('lib-save').disabled = $('save').disabled = !libraryLoaded || Boolean(simBusy || simPending) || (!history.length && isBlank(item));
   if (!library.length) { list.append(element('li', libraryLoaded ? t('lib.empty') : t('loadingShort'), 'lib-empty')); return; }
   for (const entry of library) {
     const row = element('li', undefined, 'lib-entry');
     const head = element('div', undefined, 'lib-head');
     head.append(element('strong', entry.name || t('lib.unnamed')));
     if (entry.auto) head.append(element('em', t('lib.auto'), 'lib-tag'));
+    if (entry.state.share) head.append(element('em', t('lib.shareable'), 'lib-tag share'));
     if (entry.sanctified || entry.corrupted) head.append(element('em', entry.sanctified ? 'Sanctified' : 'Corrupted', 'lib-tag lock'));
     const meta = [entry.baseName || itemLabel(entry.page), entry.rarity, t('lib.mods', entry.mods), t('lib.steps', entry.steps)];
     if (entry.cost_ex) meta.push(`${exText(entry.cost_ex)} Ex`);
@@ -1548,30 +1762,40 @@ function renderLibrary() {
 }
 async function openSaved(entry) {
   if (simBusy || simPending || !ready) return;
-  const saved = structuredClone(entry.state);
+  if (share && entry.id === share.id) { status(t('share.alreadyOpen')); return; }
+  const saved = structuredClone(entry.state), shared = parseShare(saved.share);
   if (!pages[saved.item.base]) { status(t('lib.badPage'), 'error'); return; }
   try { await load(saved.item.base); } catch (error) { status(error.message, 'error'); return; }
   autoSaveCurrent();
-  undo.push({ item: clone(item), history: clone(history), sessionStart, activeOmens: clone(activeOmens) });
+  if (share || shared) undo = []; else undo.push({ item: clone(item), history: clone(history), sessionStart, activeOmens: clone(activeOmens), baseCost, savedId });
+  share = shared; savedId = shared ? '' : entry.id; baseCost = baseCostOf(saved.baseCost);
   item = { ...saved.item, baseSlots: currentBase(saved.item)?.slots || null };
   history = saved.history; sessionStart = saved.sessionStart || new Date().toISOString();
   render(); persist();
   const legacy = item.mods.filter(m => isRetired(m, data())).length;
-  status(legacy ? t('lib.openedRetired', entry.name, legacy) : t('lib.opened', entry.name), legacy ? 'warning' : 'success');
+  status(legacy ? t('lib.openedRetired', entry.name, legacy) : t(undo.length ? 'lib.opened' : 'lib.openedPlain', entry.name), legacy ? 'warning' : 'success');
 }
-$('lib-save').onclick = () => {
-  if (!libraryLoaded) return;
-  const name = $('lib-name').value.trim() || `${craftName()} · ${shortTime(new Date().toISOString())}`;
-  library = addEntry(library, libraryEntry(name, false));
-  saveLibrary(); $('lib-name').value = ''; renderLibrary(); status(t('lib.saved', name), 'success');
+// Save brings the craft's own copy up to date; a new name saves another one
+// beside it (a shareable craft has a single copy, so it is renamed).
+function saveCraft(name = '') {
+  if (!libraryLoaded || simBusy || simPending) return;
+  const kept = keepCraft(library, craftState(), { id: share ? share.id : name ? '' : savedId, name,
+    fallback: `${craftName()} · ${shortTime(new Date().toISOString())}`, baseName: craftName(), costEx: craftCost() });
+  if (!share) savedId = kept.entry.id;
+  if (kept.changed) { library = kept.list; saveLibrary(); }
+  $('lib-name').value = ''; persist(); renderLibrary();
+  status(t(kept.changed ? 'lib.saved' : 'lib.already', kept.entry.name), 'success');
+}
+$('lib-save').onclick = () => saveCraft($('lib-name').value.trim());
+let savedNote = 0;
+$('save').onclick = () => {
+  saveCraft();
+  // The status line may be out of sight up here.
+  clearTimeout(savedNote);
+  $('save').textContent = t('save.done');
+  savedNote = setTimeout(() => { $('save').textContent = t('save'); }, 1500);
 };
 $('lib-name').onkeydown = event => { if (event.key === 'Enter') $('lib-save').click(); };
-
-$('download').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ format: 2, item, history, archives, sessionStart }, null, 2)], { type: 'application/json' }));
-  const link = element('a'); link.href = url; link.download = 'theoretical-craft.json'; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000); status(t('saved'));
-};
 
 // The window opens with the app's language in the address; later changes
 // arrive as messages.
@@ -1602,7 +1826,8 @@ try {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (saved?.format === 2 && pages[saved.item?.base] && Array.isArray(saved.history) && Array.isArray(saved.item.mods)) {
-      item = saved.item; history = saved.history; archives = saved.archives || []; sessionStart = saved.sessionStart;
+      item = saved.item; history = saved.history; archives = saved.archives || []; sessionStart = saved.sessionStart; share = parseShare(saved.share); baseCost = baseCostOf(saved.baseCost);
+      savedId = typeof saved.savedId === 'string' ? saved.savedId : '';
       priceOverrides = saved.priceOverrides || {}; restored = true;
       mode = ['basic','desecrate','essence','forge'].includes(saved.mode) ? saved.mode : 'basic';
       if (saved.selected && supported(saved.selected) && rules[saved.selected]) { selected = saved.selected; tier = rules[selected].tier || ''; }
@@ -1625,7 +1850,7 @@ try {
   await load(item.base);
   applyStatic();
   ready = true;
-  for (const id of ['item-class', 'variant', 'ilvl', 'quality', 'rarity', 'search', 'pool', 'download', 'reset']) $(id).disabled = false;
+  for (const id of ['item-class', 'variant', 'ilvl', 'quality', 'base-cost', 'rarity', 'search', 'pool', 'reset', 'community-open']) $(id).disabled = false;
   $('workbench').setAttribute('aria-busy', 'false'); render();
   status(restored ? t('restored') : t('ready'));
 } catch (error) {
@@ -1646,27 +1871,34 @@ window.addEventListener('message',event => {
     applyThemePalette(event.data);
   } else if (event.data?.type === 'craft-prices' && Array.isArray(event.data.prices?.currency)) {
     prices = {...event.data.prices,origin:'app'};
-    render();
+    render(); viewer.refresh(); community.refresh();
   } else if (event.data?.type === 'craft-icons' && Array.isArray(event.data.currencies)) {
     icons = iconIndex(event.data.currencies);
     if (ready) render();
+  } else if (event.data?.type === 'craft-undo') {
+    if (ready && !undo.length && !share) { undo = unpackUndo(event.data.undo, history); render(); }
   } else if (event.data?.type === 'craft-import' && event.data.item && typeof event.data.item.raw === 'string') {
     if (ready) void importCopied(event.data.item);
   } else if (event.data?.type === 'craft-lang' && typeof event.data.lang === 'string') {
     // The opening status line was written before the language arrived.
     const shown = $('status').textContent;
     const opening = ['ready', 'restored'].find(key => shown === t(key));
-    setLang(event.data.lang); applyStatic(); render();
+    setLang(event.data.lang); applyStatic(); render(); viewer.refresh(); community.refresh();
     if (opening) status(t(opening));
   } else if (event.data?.type === 'craft-library') {
     if (event.data.error) status(t('lib.loadFailed', event.data.error), 'error');
     else { library = parseLibrary(event.data.data); libraryLoaded = true; renderLibrary(); }
   } else if (event.data?.type === 'craft-library-saved' && event.data.error) {
     status(t('lib.saveFailed', event.data.error), 'error');
+  } else if (event.data?.type === 'craft-server' && !event.data.call) {
+    answers.get(event.data.id)?.(event.data);
   } else if (event.data?.type === 'craft-result') {
     status(event.data.error || event.data.message || t('market.sent'),event.data.error ? 'error' : 'success');
     renderItem();
   }
 });
+// Asked by the window around this page before it is taken out of memory.
+window.craftKeep = () => ({ busy: Boolean(simBusy || simPending), undo: packUndo(undo, history) });
 parent.postMessage({type:'craft-ready'},parentOrigin);
 parent.postMessage({type:'craft-library-load'},parentOrigin);
+void askGame();

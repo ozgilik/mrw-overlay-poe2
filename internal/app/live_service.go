@@ -95,14 +95,14 @@ func shortDuration(d time.Duration) string {
 
 func (s *AppService) liveChanged() {
 	if s.app != nil {
-		s.app.Event.Emit("live-state", s.live.States())
+		tell("live-state", s.live.States(), s.marketWindow)
 	}
 }
 
 func (s *AppService) liveFound(state trade.LiveState, listings []trade.EvaluatedListing) {
 	s.tagListingStats(listings)
 	if s.app != nil {
-		s.app.Event.Emit("live-found", state)
+		tell("live-found", state, s.marketWindow)
 	}
 	s.overlayMu.RLock()
 	settings := s.overlaySettings

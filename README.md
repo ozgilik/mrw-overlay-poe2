@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/logo.png" alt="MrW Overlay for POE 2" width="520"></p>
 
 <p align="center"><b>A loot filter that knows today's prices, and every tool you'd otherwise go hunting for, in one app.</b><br>
-Price check, trade, live search, build comparison, a crafting sim, Expedition prices, map loot tracking. It sits quietly in the tray while you map.</p>
+Price check, trade, live search, build comparison, a crafting sim, Expedition prices, map loot tracking, farms and carries from other players. It sits quietly in the tray while you map.</p>
 
 <p align="center">
   <a href="https://apps.microsoft.com/detail/9PM376D3LFBG?cid=github"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="48"></a>
@@ -24,7 +24,7 @@ Price check, trade, live search, build comparison, a crafting sim, Expedition pr
 
 ## Why MrW Overlay?
 
-- **One app instead of seven.** Loot filter, price check, trade and live search, build comparison, crafting sim, Expedition prices, sales and map loot tracking, game hotkeys. No more alt-tabbing between a dozen tools and websites.
+- **One app instead of seven.** Loot filter, price check, trade and live search, build comparison, crafting sim, Expedition prices, sales and map loot tracking, shared farms and carries, game hotkeys. No more alt-tabbing between a dozen tools and websites.
 - **Your filter follows the market.** You set a value, say 50 ex. Drops worth more get a strong highlight, cheap ones get hidden or dimmed. As prices move, the filter keeps up, and you never edit a list by hand mid-league.
 - **Plays in your game's language.** English, Deutsch, Français, Español, Português, Русский, 日本語, 한국어, 繁體中文 or Türkçe: the price check, trade and Expedition prices read items the way your game writes them, show them in that language, and bring listings back in it. Turkish is new in the game: its listings come back in English, and a modifier the game has not translated yet is read in English. Every language the game offers works except Thai, which is not supported.
 - **Approved everywhere it ships.** Microsoft Store, Chrome Web Store, Edge Add-ons and Firefox Add-ons have all reviewed and approved it.
@@ -63,14 +63,35 @@ Pick how it reads in **Settings → Tracker and map loot → Inventory scan**. I
 >
 > **Good to know:**
 > - What goes into the stash before the read after a map is not counted. In Automatic, things bought or traded in the first seconds back count as loot.
+> - Loot per map is averaged over the maps whose loot is known. A map you skip reading isn't lost: what you kept from it is in the next read, and both maps count. Maps never read after are left out.
 > - When a cell is not read for sure (a missing digit, a gem level), the card and the Tracker name it, such as "row 2, column 7", and that map's figure may be off.
 > - Hideout time leaves out AFK time and anything past 10 minutes of one stay there, so a break doesn't spoil your per-hour figure.
 > - To read without a tooltip in the way, Alt+I moves the mouse pointer off the items for a moment and puts it back. It never clicks.
-> - **Experience and gold** are two switches in the same settings, both off until you turn them on. Gold is read from under the inventory and the pointer doesn't move for it. Experience is read from the experience bar's tooltip, so the pointer goes down onto the bar for a moment and back: with Alt+I at each press in your hideout or town, and in Automatic, without a key press, once when the inventory first opens after a map, never while a mouse button is held. A map's figure is the read after it less the read before it, so experience lost to a death and gold spent between the two reads count against it. If a read is missing, that map shows "—".
+> - **Experience and gold** are two switches in the same settings, both off until you turn them on. Gold is read from under the inventory and the pointer doesn't move for it. Experience is read from the experience bar's tooltip, so the pointer goes down onto the bar for a moment and back: with Alt+I at each press in your hideout or town, and in Automatic, without a key press, once when the inventory first opens after a map, never while a mouse button is held. A map's figure is the read after it less the last read before it, so experience lost to a death counts against it. In Automatic, gold is read again while the inventory is open in your hideout or town, so what you sell or spend there stays out of the next map; a map after which your gold went down shows no gold. If a read is missing, that map shows "—".
 
 <p align="center"><img src="docs/map-loot-tracker.png" alt="Map loot in the Tracker" width="560"> <img src="docs/inventory-scan-settings.png" alt="Inventory scan settings" width="300"></p>
 
 **Stash scan, Alt+U.** If you count your loot in the stash rather than in the inventory (in a party, say), turn on **Stash scan** in the same settings. Alt+U reads the stash tab you have open, shows what its currency is worth and, from the second read of a tab on, what came in and went out since the read before, at today's prices. A tab is recognised by what lies where in it. The stash is never read without the key, and Alt+U never reads the inventory.
+
+### Farms players share
+Write down how you farm and share it from the Tracker's **Farms** tab: a name, tags and a description, plus the tablets and waystones it takes. The picker offers only what a tablet or waystone can roll, with the lowest roll you want; or press Ctrl+C on one in the game and add it from there. Your saved market searches and your public filter profile can go along.
+
+**A session as proof.** If you track your map loot, add one of your sessions: the farm then shows its maps, time, cost, and what it made per map and per hour. It is optional, and a farm in words alone is just as welcome.
+
+<p align="center"><img src="docs/farms.png" alt="Farms players share, in the Tracker" width="480"> <img src="docs/farm.png" alt="A shared farm with its tablets, waystones and a session as proof" width="380"></p>
+
+Search farms by name, author, tag or tablet. **Open in market** turns a farm's tablet, waystone or search into a search of your own, in your league.
+
+> **Note:** the session is the author's own record, and nobody checks it. Averages show only with at least ten maps of known loot, so one lucky drop doesn't make a farm.
+
+### Carries
+Need a boss killed or your last ascendancy points? The Tracker's **Carries** tab lists players who carry others: pick a kind (Ascendancy, Boss Carry, Leveling or Leecher), then the service, and see who is carrying right now and for how much. **Direct Whisper** writes one line to them in the game for you.
+
+**Carry others** by making a card: your character, your services, and a price in Divine, Exalted or Chaos Orbs, or just for a vouch. Turn on **I'm carrying now** while you play, and it goes off by itself after the game closes. Those you carried give you stars; four or five are a vouch, and vouches open a name colour, a note, a frame and a title for your card.
+
+<p align="center"><img src="docs/carries.png" alt="Carriers with their services, prices and stars" width="640"></p>
+
+> **Note:** what you agree on is between the two of you: the app checks neither the payment nor the carry. Carries are paid for in the game only; real money breaks the game's rules. A carrier links a PoE account first, and so does anyone giving stars.
 
 ### Price check, Alt+E
 Hover an item in game and press Alt+E. A small window reads the item, ticks the few modifiers that set its price and searches the official trade site. Toggle affixes, DPS and properties in or out, or switch between Quick price, Exact match and Broad (-10%); Settings → Price check sets what each kind of item starts with. It can also read skill gems from the Skills panel and Expedition rewards straight off your screen.
@@ -91,7 +112,7 @@ The full trade search in a window over the game: every search in its own tab, sa
 <p align="center"><img src="docs/stash-regex.jpg" alt="A regex from the market window in the stash search: only the matching waystones stay lit" width="560"></p>
 
 ### Build comparison, Alt+B
-Paste your build's Path of Building code once, from poe.ninja or Path of Building. From then on the Alt+E card and every trade listing have an **Effect on the build** button: it shows what the item would change in its slot, from damage and EHP to Life, resistances and every other value Path of Building works out. The numbers come from [Path of Building Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) itself, running inside the app without a window: there is nothing to install, and the code goes nowhere. Alt+B opens the build: pick the main skill, look through its gear and values, try any item you paste, and **Equip in the build** to keep comparing against the new setup.
+Paste your build's Path of Building code once, from poe.ninja or Path of Building. From then on the Alt+E card and every trade listing have an **Effect on the build** button: it shows what the item would change in its slot, from damage and EHP to Life, resistances and every other value Path of Building works out. The numbers come from [Path of Building Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) itself, running inside the app without a window: there is nothing to install, and the code goes nowhere. Alt+B opens the build with your gear laid out as in the game and each item's card under the pointer: pick the main skill, look through its values, try any item you paste, and **Equip in the build** to keep comparing against the new setup.
 
 Without a code nothing runs. With one, Path of Building starts when you use it and stops after five minutes unused.
 
@@ -103,6 +124,16 @@ Without a code nothing runs. With one, Path of Building starts when you use it a
 A crafting sim built to behave like the game's own crafting: real bases, real mod weights and tiers, orbs, omens, essences, Desecrate, Fracturing, catalysts, Vaal and Sanctify, jewels, alloys and liquids, and the league's Forgemarks and Bloodmarks: mark the mods you want replaced, then Reforge them into Fractured ones at the Reforging Bench. Pick up an orb and click the item, just like in game. The window shows the odds of each mod before you click, tracks what the craft has cost you at today's prices, and price-checks the result. Press Alt+F over an item in game and that item opens in the craft window, ready for your next step; anywhere else the window opens as you left it.
 
 <p align="center"><img src="docs/craft.png" alt="Theoretical Craft" width="900"></p>
+
+**Share a craft, step by step.** Start a shareable craft from an empty base and it only moves forward with currency: no undo, no mods added by hand, so what you share is what it really took. Name it, leave a note on any step ("keep going until +3 spell levels") and share it. Others open it one step at a time, see the item after every orb, and get the cost at their own app's current prices.
+
+<p align="center"><img src="docs/shared-craft.png" alt="A shared craft, step by step" width="800"></p>
+
+**Community crafts** lists what players have shared. Search by item class, mod, name or author, save the ones you want to come back to, or try one yourself from the same base. Every craft carries the game version it was made in, and one from an older patch says so.
+
+<p align="center"><img src="docs/community-crafts.png" alt="Community crafts" width="800"></p>
+
+> **Note:** anyone can read shared crafts. To share your own, link your PoE account first; it is shown as the author.
 
 ### Expedition prices, Well of Souls tiers and stash prices, Alt+Q
 Open the Runeshape Combinations panel and press Alt+Q. Every reward gets a price label, coloured by your value groups. One key press is one read: Alt+Q never watches your screen.
@@ -129,7 +160,7 @@ Your merchant (Ange) sales, day by day, with totals for this game session, today
 <p align="center"><img src="docs/tracker.png" alt="Sales tracker" width="480"> <img src="docs/earnings.png" alt="Earnings strip over the game" width="400"></p>
 
 ### Campaign box
-A small box over the game says what to watch for in the campaign area you are in: lasting rewards not to miss, optional stops, how to find the way and where to go next. It follows you by itself from the game's log and hides in maps and hideouts. All four acts and the interludes can also be read in the tracker's Campaign tab, where you turn the box on. The notes are in English and Turkish.
+A small box over the game says what to watch for in the campaign area you are in: lasting rewards not to miss, optional stops, how to find the way and where to go next. It follows you by itself from the game's log and hides in maps and hideouts. All six acts can also be read in the tracker's Campaign tab, where you turn the box on. The notes are in English and Turkish.
 
 <p align="center"><img src="docs/campaign-box-act3.png" alt="Campaign box over the game in Act 3" width="400"> <img src="docs/campaign-box-act4.png" alt="Campaign box over the game in Act 4" width="400"></p>
 
@@ -155,7 +186,7 @@ The app's own look is up to you: pick MrW Default, Dark or Light, or copy one an
 <p align="center"><img src="docs/themes.png" alt="Dark and Light app themes" width="900"></p>
 
 ### And the small things
-- **Game hotkeys:** F5 /hideout, F6 /dnd, F7 invites your last whisperer, F8 sends a canned reply. All editable.
+- **Game hotkeys:** F5 /hideout, F6 /dnd, F7 invites your last whisperer, F8 sends a canned reply. Every shortcut in the app can be changed, or removed so nothing opens by accident.
 - **App in four languages, game in ten:** the app itself speaks English, Türkçe, 繁體中文 and Русский. The price check, trade, Expedition and Well of Souls labels follow your game instead: English, German, French, Spanish, Portuguese, Russian, Japanese, Korean, Traditional Chinese or Turkish. Item names inside the loot filter stay in English, because that is what the game's filter matches in every language.
 - **Threshold on or off:** turn the value threshold off and nothing is highlighted or hidden for its price. Only your value groups go by price, and NeverSink decides the rest.
 - **Profiles as files:** export a profile and hand it to a friend, or export just the finished filter.
@@ -164,14 +195,14 @@ The app's own look is up to you: pick MrW Default, Dark or Light, or copy one an
 
 A feature doesn't ship until it really works in game and plays by the rules.
 
-- **No memory reading, no input automation.** The app never touches the game's memory and never presses keys or clicks for you. One hotkey is one action. The only thing it moves is the mouse pointer, for a moment: when Alt+I reads the inventory, when Alt+Q or Alt+U reads the stash with the pointer over it, and, if you turn on experience reading in Automatic, once after each map.
+- **No memory reading, no input automation.** The app never touches the game's memory and never presses keys or clicks for you. One hotkey or button is one action. The only thing it moves is the mouse pointer, for a moment: when Alt+I reads the inventory, when Alt+Q or Alt+U reads the stash with the pointer over it, and, if you turn on experience reading in Automatic, once after each map.
 - **Gentle with the trade site.** Every request follows the rate limits the trade site announces. Exceptional bases are scanned on MrW Overlay's own servers, so your trade quota stays yours.
 - **Screen reading only when you ask.** Expedition, Well of Souls, stash prices and gem reading capture the screen once per key press and read it on your PC with Windows' built-in OCR, in your game's language. The inventory scan is off until you pick Manual or Automatic. Nothing is uploaded.
 - **Your session stays on your PC.** If you connect your pathofexile.com account, the session is encrypted with Windows DPAPI and only ever sent to pathofexile.com.
 - **Weak data never hides loot.** A unique with a single listing, or an exceptional with only a few, is never a reason to hide it.
 - **Built in the open.** Every GitHub release exe is built from this repository by [GitHub Actions](.github/workflows/release.yml), never on a developer's machine, so what you download is the code you can read here.
 - **Safe updates.** The GitHub build checks every update against its SHA-256 and rolls back if the new version won't start. The Store build is updated by the Store.
-- **Light in the tray.** Measured idle: about 0.2% of one CPU core.
+- **Light in the tray.** Measured idle: about 0.2% of one CPU core. No window is loaded until you open it, and with **Light version** on (Settings → General) a closed one leaves memory after a minute.
 - **Tested by real players, all the time.** A group of active players uses the app every day and tries each new feature in their own maps.
 - **Automated tests.** More than 430 of them cover the filter rules, the trade client, the item parser and the crafting engine, and every release passes them.
 - **Keeps up on its own.** Prices and NeverSink's filter refresh by themselves, with no app update needed. App updates follow the game's patches.
@@ -203,7 +234,7 @@ For live search, hideout travel, the sales tracker and bigger searches, the app 
 
 **The filter doesn't change in game.** The app reloads it after the next loading screen, while the game is in front. To load it right away, type `/reloaditemfilter` in chat or use Options → Item Filter → **Reload**. No restart needed.
 
-**Can this get me banned?** The app reads no game memory and never clicks. It writes a text file, copies an item with the game's own copy command when you press the hotkey, types chat lines the way you would (your game commands, and `/reloaditemfilter` after a filter update), reads the screen where you turned that on, and talks to the public trade API within its limits.
+**Can this get me banned?** The app reads no game memory and never clicks. It writes a text file, copies an item with the game's own copy command when you press the hotkey, types chat lines the way you would (your game commands, a Direct Whisper you click, and `/reloaditemfilter` after a filter update), reads the screen where you turned that on, and talks to the public trade API within its limits.
 
 **Too much / too little is hidden.** Change the value threshold first, then NeverSink's strictness. The strictness sets the base and the threshold sets your rules.
 
@@ -229,17 +260,20 @@ Found a bug or have an idea? [Open an issue](../../issues/new/choose), or come s
 
 ## Privacy
 
-The app has no telemetry or analytics, and it never sends your session cookie or account name to MrW Overlay's servers.
+The app has no telemetry or analytics, and it never sends your session cookie to MrW Overlay's servers. Your account name goes there only as the author of a profile, craft or farm you choose to share, on your carrier's card, or with stars you give.
 
 It reads public data: prices from MrW Overlay's shared price file on GitHub, or, when that is more than six hours old, straight from [poe.ninja](https://poe.ninja/), [poe2scout](https://poe2scout.com/) and GGG's public Currency Exchange digests (`web.poecdn.com`); listings from the official trade API (from its edition in your game's language, such as de.pathofexile.com, when you play in another language), and NeverSink's filter from GitHub.
 
 - **Browser extension:** if you connect it, it sends your session and account name only to the app on the same PC. They are stored with Windows DPAPI, the session is sent only to `www.pathofexile.com` for trade actions you ask for, and **Settings → Account → Disconnect** deletes both.
 - **Sales tracker:** this is off by default. When on, the app reads your own merchant sales from `www.pathofexile.com` with the linked session and keeps them only on your PC. **Delete kept sales** in the Tracker window removes them.
 - **Public profiles:** these are optional. Only publishing or following talks to the MrW Overlay profile server (`profiles.mrwproject.com`). Publishing makes the profile's filter settings, its name, description and tags, and your account name (as the author) public. League, language, file paths, sound files, your session and price settings are never sent. Following stores a hash of a random install key, plus a salted hash of the IP (not the IP itself) to limit abuse. Unpublishing deletes the profile and its followers.
+- **Shared crafts:** these are optional and use the same server. Opening Community crafts sends what you search for and your game version. Sharing makes the craft's base, steps and cost of the base, the game version, the name, description and notes you write, and your account name (as the author) public. Saving or reporting a craft stores the same hash of the install key with it. **Stop sharing** deletes the craft with its saves and reports.
+- **Shared farms:** these are optional and use the same server. Opening the Farms tab sends what you search for and your game version. Sharing makes public what you put in: the name, description and tags, the tablets, waystones and market searches (without seller names), the filter profile, the session's figures if you add one (when it began, maps, time, loot, cost, experience, gold and the most valuable drops), your league, the game version and your account name (as the author). Saving or reporting works as for crafts, and **Remove** deletes the farm.
+- **Carries:** these are optional and use the same server. Opening the tab sends your league and the services you look for. A carrier's card makes your account name, character name, league, services, prices and the card's look public. While **I'm carrying now** is on and the game runs, the app says so every few minutes. A Direct Whisper is typed into your own game; the server notes that your install wrote to that carrier, for about 30 days, so that you can give stars. Stars are stored with your account name; others see only the count and the average. Taking the card down deletes it, and the stars stay with the carrier's account.
 - **Inventory scan:** this is off by default. When on, the app captures the inventory part of the game window (Manual: at each Alt+I; Automatic: about once a second while you are in a hideout or town with the inventory open) and reads it on your PC. With their switches on, it also reads the gold under the inventory and the experience bar's tooltip the same way. The pictures are not kept, except small pictures of cells it could not read for sure, in `%APPDATA%\PoE2Filtre\debug\invscan` (the newest 60), for finding reading mistakes. The item images it compares against are downloaded once from GGG's image server (`web.poecdn.com`). Map loot and times stay on your PC.
 - **Stash scan:** this is off by default. When on, Alt+U captures the stash part of the game window and reads it on your PC. The picture is not kept. What it read of each tab (item names, counts and where they lie) is kept only on your PC, in `%APPDATA%\PoE2Filtre\data\stash_scans.json`, to compare with the next read. Alt+Q's stash prices read the same part of the screen and keep nothing.
 - **Price check:** this is off by default. When you press the hotkey, the app copies that item's text with the game's copy command and sends a search to the official trade API.
-- **Build comparison:** this is off until you paste a Path of Building code. The code stays on your PC (`%APPDATA%\PoE2Filtre\build.json`; **Remove** in the build window deletes it). Path of Building runs on your PC as part of the app, without a window, and makes no network connection.
+- **Build comparison:** this is off until you paste a Path of Building code. The code stays on your PC (`%APPDATA%\PoE2Filtre\build.json`; **Remove** in the build window deletes it). Path of Building runs on your PC as part of the app, without a window, and makes no network connection. The build window finds the pictures of its items in trade listings: one search on the official trade site for each kind of item it has no picture of yet; the pictures load from GGG's image server.
 
 Full policy: [poe2.mrwproject.com](https://poe2.mrwproject.com/privacy/).
 

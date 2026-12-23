@@ -14,15 +14,15 @@ func TestInLanguageGerman(t *testing.T) {
 		{Local: "# zu Intelligenz", English: "# to Intelligence"},
 		{Local: "#% erhöhte Totem-Platzierungsgeschwindigkeit", English: "#% increased Totem Placement speed"},
 	})
-	want := table.Options([]string{"+7 TO STRENGTH", "+6 TO INTELLIGENCE", "31% INCREASED TOTEM PLACEMENT SPEED"}, "")
-	got := in.Options([]string{"+7 ZU STARKE", "+6 ZU INTELLIGENZ", "31% ERHÖHTE TOTEM-PLATZIERUNGSGESCHWINDIGKEIT"}, "")
+	want := table.Options([]string{"+7 TO STRENGTH", "+6 TO INTELLIGENCE", "31% INCREASED TOTEM PLACEMENT SPEED"}, Item{})
+	got := in.Options([]string{"+7 ZU STARKE", "+6 ZU INTELLIGENZ", "31% ERHÖHTE TOTEM-PLATZIERUNGSGESCHWINDIGKEIT"}, Item{})
 	for i := range want {
 		want[i].Text = got[i].Text
 		if got[i] != want[i] {
 			t.Errorf("option %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if o := in.Options([]string{"+7 TO STRENGTH"}, "")[0]; o.Found {
+	if o := in.Options([]string{"+7 TO STRENGTH"}, Item{})[0]; o.Found {
 		t.Errorf("an English line matched in the German table: %+v", o)
 	}
 }
@@ -35,8 +35,8 @@ func TestInLanguageWrittenNumbers(t *testing.T) {
 		{Local: "倒した敵1体ごとに#のライフを獲得する", English: "Gain # Life per enemy killed"},
 		{Local: "最大ライフ100ごとに#から#の火棘ダメージ", English: "# to # Fire Thorns damage per 100 maximum Life"},
 	})
-	want := table.Options([]string{"GAIN 42 LIFE PER ENEMY KILLED"}, "")[0]
-	got := in.Options([]string{"倒した敵1体ごとに42のライフを獲得する"}, "")[0]
+	want := table.Options([]string{"GAIN 42 LIFE PER ENEMY KILLED"}, Item{})[0]
+	got := in.Options([]string{"倒した敵1体ごとに42のライフを獲得する"}, Item{})[0]
 	if want.TierLo == 0 {
 		t.Fatalf("the English line has no tier: %+v", want)
 	}
@@ -49,8 +49,8 @@ func TestInLanguageWrittenNumbers(t *testing.T) {
 		t.Skip("no thorns modifier in the tables")
 	}
 	lo, hi := rows[0].ranges[0][0], rows[0].ranges[1][0]
-	english := table.Options([]string{sprint(lo) + " TO " + sprint(hi) + " FIRE THORNS DAMAGE PER 100 MAXIMUM LIFE"}, "")[0]
-	local := in.Options([]string{"最大ライフ100ごとに" + sprint(lo) + "から" + sprint(hi) + "の火棘ダメージ"}, "")[0]
+	english := table.Options([]string{sprint(lo) + " TO " + sprint(hi) + " FIRE THORNS DAMAGE PER 100 MAXIMUM LIFE"}, Item{})[0]
+	local := in.Options([]string{"最大ライフ100ごとに" + sprint(lo) + "から" + sprint(hi) + "の火棘ダメージ"}, Item{})[0]
 	english.Text = local.Text
 	if english.TierLo == 0 || local != english {
 		t.Errorf("thorns = %+v, want %+v", local, english)
@@ -65,9 +65,9 @@ func TestInLanguageSharedWording(t *testing.T) {
 		{Local: "Acumulación de aturdimiento aumentada un #%", English: "#% increased Stun Buildup"},
 		{Local: "Acumulación de aturdimiento aumentada un #%", English: "Causes #% increased Stun Buildup"},
 	})
-	a := table.Options([]string{"10% INCREASED STUN BUILDUP"}, "")[0]
-	b := table.Options([]string{"CAUSES 10% INCREASED STUN BUILDUP"}, "")[0]
-	got := in.Options([]string{"ACUMULACION DE ATURDIMIENTO AUMENTADA UN 10%"}, "")[0]
+	a := table.Options([]string{"10% INCREASED STUN BUILDUP"}, Item{})[0]
+	b := table.Options([]string{"CAUSES 10% INCREASED STUN BUILDUP"}, Item{})[0]
+	got := in.Options([]string{"ACUMULACION DE ATURDIMIENTO AUMENTADA UN 10%"}, Item{})[0]
 	if !a.Found || !b.Found {
 		t.Skipf("stun buildup is not in the tables twice: %+v %+v", a, b)
 	}
@@ -92,8 +92,8 @@ func sprint(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 func TestInLanguageSplitDigits(t *testing.T) {
 	table := craftTable(t)
 	in := table.InLanguage([]Wording{{Local: "# zu Intelligenz", English: "# to Intelligence"}})
-	want := table.Options([]string{"+12 TO INTELLIGENCE"}, "")[0]
-	got := in.Options([]string{"+ 1 2 ZU INTELLIGENZ"}, "")[0]
+	want := table.Options([]string{"+12 TO INTELLIGENCE"}, Item{})[0]
+	got := in.Options([]string{"+ 1 2 ZU INTELLIGENZ"}, Item{})[0]
 	want.Text = got.Text
 	if want.TierLo == 0 || got != want {
 		t.Errorf("split digits = %+v, want %+v", got, want)

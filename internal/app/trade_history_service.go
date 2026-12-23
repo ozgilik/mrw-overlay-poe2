@@ -217,7 +217,7 @@ func (s *AppService) fetchTradeHistory() {
 
 func (s *AppService) emitTradeHistory(view TradeHistoryView) {
 	if s.app != nil {
-		s.app.Event.Emit("trade-history", view)
+		tell("trade-history", view, s.earningsWindow, s.trackerWindow)
 	}
 }
 
@@ -302,10 +302,12 @@ func (s *AppService) ShowTracker() {
 	if s.trackerWindow == nil {
 		return
 	}
-	s.HidePanel()
-	s.trackerWindow.Show()
-	s.trackerWindow.UnMinimise()
-	s.trackerWindow.Focus()
+	s.pages.with(s.trackerWindow, func() {
+		s.HidePanel()
+		s.trackerWindow.Show()
+		s.trackerWindow.UnMinimise()
+		s.trackerWindow.Focus()
+	})
 }
 
 // toggleTracker is the tracker shortcut: it opens the window, or closes it
@@ -346,8 +348,13 @@ func (s *AppService) PlaceEarnings() string {
 		return PlaceNoGame
 	}
 	s.earningsPlacing.Store(true)
-	w.SetIgnoreMouseEvents(false)
-	showOver(w, s.earningsRectNow(client))
+	s.pages.with(w, func() {
+		if !s.earningsPlacing.Load() {
+			return // ended while the window was being made
+		}
+		w.SetIgnoreMouseEvents(false)
+		showOver(w, s.earningsRectNow(client))
+	})
 	s.syncGrip("earnings")
 	s.emitTradeHistory(s.GetTradeHistory())
 	return PlaceOK
@@ -407,7 +414,7 @@ func (s *AppService) syncEarningsOverlay() {
 		return
 	}
 	client, ok := overlay.GameClient()
-	if !ok {
+	if !ok || !s.pages.open(w, s.syncEarningsOverlay) {
 		return
 	}
 	showOver(w, s.earningsRectNow(client))

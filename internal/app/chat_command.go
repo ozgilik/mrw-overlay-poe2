@@ -87,10 +87,7 @@ func (s *AppService) setGameActive(active bool, hwnd uintptr) {
 	// back, a box shown at the moment the next price check opened took the
 	// focus from it, which closed it.
 	s.boxesShown.Store(active || s.overGame(hwnd))
-	s.syncEarningsOverlay()
-	s.syncExpeditionStrip()
-	s.syncLootBox()
-	s.syncCampaignBox()
+	s.syncBoxes()
 }
 
 // overGame tells whether hwnd is one of the app's small windows over the
@@ -101,12 +98,13 @@ func (s *AppService) overGame(hwnd uintptr) bool {
 	if hwnd == 0 {
 		return false
 	}
-	wins := append([]application.Window{s.overlayWindow, s.expeditionWindow, s.invScanWindow}, s.boxWindows()...)
-	for _, g := range s.grips {
-		wins = append(wins, g)
-	}
-	for _, w := range wins {
+	for _, w := range append([]*page{s.overlayWindow, s.expeditionWindow, s.invScanWindow}, s.boxWindows()...) {
 		if w != nil && winHandle(w) == hwnd {
+			return true
+		}
+	}
+	for _, g := range s.grips {
+		if g.Handle() == hwnd {
 			return true
 		}
 	}

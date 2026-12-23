@@ -49,7 +49,7 @@ func (s *AppService) publishUITheme(state uitheme.State, err error) (uitheme.Sta
 	}
 	if s.app != nil {
 		colour := themeBackground(state)
-		for _, w := range []application.Window{s.panel, s.settingsWindow, s.overlayWindow, s.marketWindow, s.craftWindow} {
+		for _, w := range []*page{s.panel, s.settingsWindow, s.overlayWindow, s.marketWindow, s.craftWindow, s.trackerWindow, s.buildWindow} {
 			if w != nil {
 				w.SetBackgroundColour(colour)
 			}

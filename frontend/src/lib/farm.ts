@@ -67,6 +67,8 @@ export function liveTimes(f: FarmView, now: number) {
 export function fieldLabel(key: string, d?: FarmData): string {
   if (key === 'lastGain' && d?.lastRun) return `${t('farm.lastGain')} · ${d.lastRun.name}`
   if (key === 'lastTime' && d?.farm.lastMap) return `${t('farm.lastTime')} · ${d.farm.lastMap}`
+  // What the average is over, when that is not every map.
+  if (key === 'perMap' && d?.session.read && d.session.read < d.session.maps) return `${t('farm.perMap')} · ${t('farm.ofMaps', d.session.read)}`
   if (key === 'best' && d?.farm.best) return `${t('farm.best')} · ${d.farm.best.name}`
   return t(`farm.${key}`)
 }
@@ -90,7 +92,8 @@ export function fieldValue(key: string, d: FarmData, now: number): string {
     case 'maps':
       return String(d.session.maps)
     case 'perMap':
-      return d.session.maps > 0 ? worth(gain / d.session.maps) : '—'
+      // A map whose loot was never read is no empty map: it is left out.
+      return d.session.read ? worth(gain / d.session.read) : '—'
     case 'perHour':
       return f.timed && times.active >= 60 ? worth(gain / hours(times.active)) : '—'
     case 'perMapHour':

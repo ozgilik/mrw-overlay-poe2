@@ -1,7 +1,7 @@
 // Package gamedata loads game data that can change without a new version of
 // the app: the craft window's modifier tables and rules, the campaign guide,
-// the Runeshape recipe table (Expedition), the game-language tables and the
-// anoint table. They come as one zip from a release of the data repository;
+// the Runeshape recipe table (Expedition), the game-language tables, the
+// anoint table and the carriers' services. They come as one zip from a release of the data repository;
 // the files built into the app stay as the fallback whenever no pack is
 // there, a pack is broken or it is older than the app's own data.
 //
@@ -27,6 +27,7 @@ import (
 
 	"poe2filter/internal/anoint"
 	"poe2filter/internal/campaign"
+	"poe2filter/internal/publiccarry"
 )
 
 // Schema is the pack layout this app reads; a pack of another schema is
@@ -44,6 +45,10 @@ const (
 	expeditionFile = "expedition/runeshape.json"
 	localeDir      = "locale/"
 	anointFile     = "anoint/anoints.json"
+	// Among the craft files, though the craft window has no use for it: apps
+	// before it refuse a pack that holds a file of a kind they do not know,
+	// but take any JSON there.
+	carryFile = craftDir + "carry-services.json"
 )
 
 // craftCore are the craft files a pack with craft data must hold; the
@@ -73,6 +78,7 @@ type Pack struct {
 	craftBuilt time.Time       // the newer of the craft tables' and rules' build times; zero without craft data
 	guide      *campaign.Guide // nil without a campaign guide
 	anoints    *anoint.Table   // nil without an anoint table
+	carries    *publiccarry.Services
 }
 
 // Expedition is the pack's Runeshape table, or nil.
@@ -100,6 +106,9 @@ func (p *Pack) Guide() *campaign.Guide { return p.guide }
 
 // Anoints is the pack's anoint table, or nil.
 func (p *Pack) Anoints() *anoint.Table { return p.anoints }
+
+// CarryServices is the pack's list of carriers' services, or nil.
+func (p *Pack) CarryServices() *publiccarry.Services { return p.carries }
 
 // CraftFile returns a file of the craft tables by its name in craft/data.
 func (p *Pack) CraftFile(name string) ([]byte, bool) {
@@ -211,6 +220,13 @@ func Parse(raw []byte, appVersion string) (*Pack, error) {
 			return nil, fmt.Errorf("anoint: %w", err)
 		}
 		p.anoints = t
+	}
+	if raw, ok := files[carryFile]; ok {
+		t, err := publiccarry.ParseServices(raw)
+		if err != nil {
+			return nil, fmt.Errorf("carry services: %w", err)
+		}
+		p.carries = t
 	}
 	if raw, ok := files[expeditionFile]; ok {
 		var t struct {

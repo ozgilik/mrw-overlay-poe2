@@ -11,11 +11,10 @@
   // The market's Live Search tab: every saved search can be started here. GGG
   // then pushes new listings; the app notifies and plays a sound (Go side),
   // and this list shows what each search found.
-  let { library }: { library: SearchLibrary } = $props()
+  let { library, selected = $bindable('') }: { library: SearchLibrary; selected?: string } = $props()
 
   const MAX_LIVE = 20
   let states = $state<Record<string, LiveState>>({})
-  let selected = $state('')
   let results = $state<EvaluatedListing[]>([])
   let error = $state('')
   let busy = $state('')
@@ -48,6 +47,7 @@
 
   onMount(() => {
     AppService.LiveSearches().then(adopt)
+    if (selected) loadResults()
     AppService.GetOverlaySettings().then((settings) => { sound = settings.live_sound || 'ShExalted'; notify = settings.live_notify })
     AppService.StyleOptions().then((options) => (soundIds = options.sounds ?? []))
     AppService.BrowserLinkState().then((link) => (signedIn = link.connected)).catch(() => {})

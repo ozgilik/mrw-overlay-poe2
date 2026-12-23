@@ -3,9 +3,11 @@ package overlay
 import (
 	"image"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Experience is what the game's experience bar says with the pointer on it:
@@ -127,15 +129,69 @@ func experienceIn(nums []int64) (Experience, int, bool) {
 	return Experience{}, 0, false
 }
 
-// ParseGold finds the gold figure in the lines read off the box under the
-// inventory: a row with a single number.
-func ParseGold(lines []OcrLine) (int64, bool) {
+// goldFigure is a gold figure as one read has it; whole tells every
+// separator is in its place ("3.196.095"). The recognizer may lose one
+// ("75.695431") or take one for a figure ("3.1964095"), so a read that is
+// not whole does not stand on its own.
+type goldFigure struct {
+	gold  int64
+	whole bool
+}
+
+var (
+	goldWhole = regexp.MustCompile(`^\d{1,3}(?:[.,'\x{00A0}\x{202F} ]\d{3})*$`)
+	goldEnd   = regexp.MustCompile(`[^\d](\d+)$`)
+)
+
+// parseGold finds the gold figure in the lines read off its box: a row that
+// is a single number and next to nothing else (a tooltip's row is a text
+// with a number in it), its last group in threes.
+func parseGold(lines []OcrLine) (goldFigure, bool) {
 	for _, row := range readoutRows(lines) {
-		if nums := readoutNumbers(row); len(nums) == 1 {
-			return nums[0], true
+		letters := 0
+		for _, r := range row {
+			if unicode.IsLetter(r) {
+				letters++
+			}
+		}
+		nums := readoutNumbers(row)
+		if letters > 2 || len(nums) != 1 {
+			continue
+		}
+		text := readoutNumber.FindString(row)
+		if end := goldEnd.FindStringSubmatch(text); end != nil && len(end[1])%3 != 0 {
+			continue
+		}
+		return goldFigure{gold: nums[0], whole: goldWhole.MatchString(text)}, true
+	}
+	return goldFigure{}, false
+}
+
+// settleGold is the figure the reads of one picture stand for: the whole
+// ones must say the same, and one that is not whole must agree with them
+// unless it has another number of figures (a separator read as one); with
+// none whole, two reads must say the same.
+func settleGold(reads []goldFigure) (int64, bool) {
+	var whole, rest []int64
+	for _, r := range reads {
+		if r.whole {
+			whole = append(whole, r.gold)
+		} else {
+			rest = append(rest, r.gold)
 		}
 	}
-	return 0, false
+	if len(whole) == 0 {
+		if len(rest) < 2 || rest[0] != rest[1] {
+			return 0, false
+		}
+		return rest[0], true
+	}
+	for _, v := range append(whole[1:], rest...) {
+		if v != whole[0] && (slices.Contains(whole, v) || len(strconv.FormatInt(v, 10)) == len(strconv.FormatInt(whole[0], 10))) {
+			return 0, false
+		}
+	}
+	return whole[0], true
 }
 
 // readoutScales are the sizes a part of a picture of the given height is
@@ -224,6 +280,12 @@ const (
 // and the recognizer reads them into the figures (a 7 with a stroke behind
 // it reads as a 9).
 func tooltipInk(img *image.RGBA, r image.Rectangle) *image.RGBA {
+	return inkOf(img, r, inkFloor, inkFull)
+}
+
+// inkOf is the part r of img in greys by its brightest colour: black up to
+// floor, white from full.
+func inkOf(img *image.RGBA, r image.Rectangle, floor, full int) *image.RGBA {
 	r = r.Intersect(img.Bounds())
 	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 	for y := 0; y < r.Dy(); y++ {
@@ -231,7 +293,7 @@ func tooltipInk(img *image.RGBA, r image.Rectangle) *image.RGBA {
 		to := out.PixOffset(0, y)
 		for x := 0; x < r.Dx(); x++ {
 			p := img.Pix[from+x*4 : from+x*4+3]
-			v := (int(max(p[0], p[1], p[2])) - inkFloor) * 255 / (inkFull - inkFloor)
+			v := (int(max(p[0], p[1], p[2])) - floor) * 255 / (full - floor)
 			c := uint8(min(max(v, 0), 255))
 			o := out.Pix[to+x*4 : to+x*4+4]
 			o[0], o[1], o[2], o[3] = c, c, c, 255
@@ -282,8 +344,47 @@ func PictureChanged(a, b *image.RGBA) bool {
 	return false
 }
 
-// ReadGold reads the gold figure off the part r of img, a picture of a game
-// client height pixels high.
-func ReadGold(img *image.RGBA, r image.Rectangle, height int) (int64, bool) {
-	return readoutOf(img, r, height, ParseGold)
+// The gold figure is near 200 on a box near 15; the coins beside it come to
+// coinBright on about a third of their part, and to nothing with a tooltip
+// over them.
+const (
+	goldFloor  = 60
+	goldFull   = 180
+	coinBright = 70
+	coinShare  = 0.15
+)
+
+// ReadGold reads the gold figure off its part of img, a picture of a game
+// client height pixels high. With the coins beside it covered the figure may
+// be cut short, and it is not read.
+func ReadGold(img *image.RGBA, coins, figure image.Rectangle, height int) (int64, bool) {
+	if !coinsShow(img, coins) {
+		return 0, false
+	}
+	ink := inkOf(img, figure, goldFloor, goldFull)
+	var reads []goldFigure
+	for _, f := range readoutScales(height) {
+		lines, err := recognizeRGBA(enlarge(ink, ink.Bounds(), f))
+		if err != nil {
+			return 0, false
+		}
+		if g, ok := parseGold(lines); ok {
+			reads = append(reads, g)
+		}
+	}
+	return settleGold(reads)
+}
+
+func coinsShow(img *image.RGBA, r image.Rectangle) bool {
+	r = r.Intersect(img.Bounds())
+	bright := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			p := img.Pix[img.PixOffset(x, y):]
+			if max(p[0], p[1], p[2]) > coinBright {
+				bright++
+			}
+		}
+	}
+	return !r.Empty() && float64(bright) >= coinShare*float64(r.Dx()*r.Dy())
 }

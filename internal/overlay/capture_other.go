@@ -32,7 +32,7 @@ func recognizeRGBA(*image.RGBA) ([]OcrLine, error) {
 	return nil, errors.New("screen text reading is only supported on Windows")
 }
 func PasteChatLine() {}
-func ReadGamePanels([]string, func()) (GamePanels, image.Rectangle, error) {
+func ReadGamePanels([]string, func(), func(*image.RGBA, int) bool) (GamePanels, image.Rectangle, error) {
 	return GamePanels{}, image.Rectangle{}, errors.New("screen text reading is only supported on Windows")
 }
 func ClickOrEscape() bool { return false }

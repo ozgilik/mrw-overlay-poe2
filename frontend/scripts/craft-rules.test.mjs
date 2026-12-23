@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createItem, setRarity, manualAdd, applyCurrency, currencyReason, fracturable, setCraftRules, mergeRules, supported, defaultCraftRules, isCrafted, removable } from '../public/craft/engine.mjs';
-import { applySpecial, comesFractured } from '../public/craft/special.mjs';
+import { createItem, setRarity, manualAdd, applyCurrency, currencyReason, fracturable, setCraftRules, mergeRules, supported, defaultCraftRules, isCrafted, removable, candidates, drawPools, rollPools } from '../public/craft/engine.mjs';
+import { applySpecial, comesFractured, boneRows } from '../public/craft/special.mjs';
 import { fractureCount } from '../public/craft/engine.mjs';
 import { setLang } from '../public/craft/i18n.mjs';
 setLang('en');
@@ -167,4 +167,33 @@ test('exactly the three 1.0 currencies add a crafted modifier that is also fract
     assert.ok(row(name).length && row(name).every(m => !comesFractured(m, special)), name);
   }
   assert.ok(!comesFractured(rings.mods.find(m => m.pool === 'normal'), special));
+});
+
+// Which pools a roll draws from is data: a change in the game reaches the
+// craft with a game-data pack, without a new version.
+test('the rules say which pools a roll draws from', () => {
+  assert.deepEqual(shipped.draws, JSON.parse(JSON.stringify(defaultCraftRules.draws)));
+  const item = { ...rare(1, 1), runes: ['kolrs-hunt'], runePools: ['marksman'] };
+  const pools = rows => [...new Set(rows.map(m => m.pool))].sort();
+  setCraftRules(shipped);
+  assert.deepEqual(rollPools(item), ['normal', 'marksman']);
+  assert.deepEqual(drawPools(item, 'forgemark'), ['normal', 'marksman']);
+  assert.deepEqual(pools(boneRows(item, data, {})), ['desecrated', 'marksman', 'normal']);
+
+  setCraftRules({ ...shipped, draws: { desecrate: ['normal', 'desecrated'] } });
+  assert.deepEqual(pools(boneRows(item, data, {})), ['desecrated', 'normal']);
+  assert.deepEqual(rollPools(item), ['normal', 'marksman'], 'the lists not given stay');
+
+  // A pool the pages bring under a new name rolls once the rules name it.
+  const page = { ...data, mods: [...data.mods, { ...data.mods.find(m => m.pool === 'marksman'), source_id: 'x', pool: 'league', families: ['League'] }] };
+  setCraftRules(shipped);
+  assert.ok(!candidates(item, page).some(m => m.pool === 'league'));
+  setCraftRules({ ...shipped, draws: { ...shipped.draws, orb: ['normal', 'rune', 'league'] } });
+  assert.ok(candidates(item, page).some(m => m.pool === 'league'));
+
+  for (const broken of [undefined, null, [], 'normal', [1]]) {
+    setCraftRules({ ...shipped, draws: { desecrate: broken } });
+    assert.deepEqual(drawPools(item, 'desecrate'), ['normal', 'marksman', 'desecrated']);
+  }
+  setCraftRules(shipped);
 });

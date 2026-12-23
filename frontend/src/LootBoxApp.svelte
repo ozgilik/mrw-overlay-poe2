@@ -14,6 +14,7 @@
   import { followAppLanguage } from './lib/windowLang'
   import { clock, money } from './lib/format'
   import { fieldLabel, fieldValue, timerText, type FarmData } from './lib/farm'
+  import { keyName } from './lib/hotkey'
 
   // How long the last map's line stands out once it comes in.
   const FLASH_MS = 8000
@@ -49,7 +50,7 @@
   }
 
   const manual = $derived(view?.mode === 'manual')
-  const hotkey = $derived(view?.hotkey || 'Alt+I')
+  const hotkey = $derived(keyName(view?.hotkey, 'Alt+I'))
   const hasBase = $derived((view?.baseAt ?? 0) > 0)
   // The state line: its words and its light (ok, wait, bad, idle).
   const status = $derived.by(() => {

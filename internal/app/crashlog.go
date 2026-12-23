@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sync"
 	"time"
 )
 
@@ -55,11 +56,21 @@ func logQuitRequest() bool {
 	return true
 }
 
+// closingWindows are the handles of the windows being taken out of memory
+// (pages): their closing is no quitting.
+var closingWindows sync.Map
+
 // logQuitMessages records the window messages that make Wails quit (sent to
 // its hidden main-thread window) or that Windows sends at logoff/shutdown.
 func logQuitMessages(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintptr, bool) {
 	switch msg {
 	case 0x0010, 0x0002, 0x0011, 0x0016: // WM_CLOSE, WM_DESTROY, WM_QUERYENDSESSION, WM_ENDSESSION
+		if _, ours := closingWindows.Load(hwnd); ours {
+			if msg == 0x0002 {
+				closingWindows.Delete(hwnd)
+			}
+			return 0, false
+		}
 		log.Printf("window message 0x%04x to hwnd 0x%x (wParam %d)", msg, hwnd, wParam)
 	}
 	return 0, false

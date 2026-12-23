@@ -16,14 +16,15 @@ import LootBoxApp from './LootBoxApp.svelte'
 import CampaignBoxApp from './CampaignBoxApp.svelte'
 import SpeedrunBoxApp from './SpeedrunBoxApp.svelte'
 import BuildApp from './BuildApp.svelte'
-import GripApp from './GripApp.svelte'
 import { installWheelNumbers } from './lib/wheelNumbers'
 import { followUIZoom } from './lib/uiZoom'
 import { followUITheme } from './lib/uiTheme'
+import { followPageLeave } from './lib/pageKeep'
 
 const view = new URLSearchParams(location.search).get('view')
 const target = document.getElementById('app')!
 followUITheme()
+if (view) followPageLeave(view)
 if (view === 'overlay') mount(OverlayApp, { target })
 else if (view === 'craft') mount(CraftApp, { target })
 else if (view === 'market') mount(MarketApp, { target })
@@ -35,7 +36,6 @@ else if (view === 'invscan') mount(InvScanApp, { target })
 else if (view === 'lootbox') mount(LootBoxApp, { target })
 else if (view === 'campaignbox') mount(CampaignBoxApp, { target })
 else if (view === 'speedrunbox') mount(SpeedrunBoxApp, { target })
-else if (view === 'grip') mount(GripApp, { target })
 else if (view === 'build') mount(BuildApp, { target })
 else mount(App, { target, props: { win: view === 'settings' ? 'settings' : 'panel' } })
 installWheelNumbers()

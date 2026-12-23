@@ -20,6 +20,7 @@ import (
 
 	"poe2filter/internal/anoint"
 	"poe2filter/internal/campaign"
+	"poe2filter/internal/publiccarry"
 )
 
 var (
@@ -404,6 +405,47 @@ func TestPackCarriesTheAnointTable(t *testing.T) {
 	bad := map[string][]byte{"anoint/anoints.json": []byte(`{"version":1,"built":"2030-01-01T00:00:00Z","emotions":[],"notables":[]}`)}
 	if _, err := Parse(packOf(t, bad, nil), "dev"); err == nil {
 		t.Error("a table with no passives was accepted")
+	}
+}
+
+// The carriers' services come among the craft files and are in use when newer
+// than the app's own, whether the craft tables beside them are or not.
+func TestPackCarriesTheCarryServices(t *testing.T) {
+	t.Cleanup(func() { publiccarry.UseServices(nil) })
+	pack := func(built time.Time, name string) map[string][]byte {
+		files := sampleFiles(oldCraft)
+		files["craft/data/carry-services.json"] = []byte(fmt.Sprintf(
+			`{"version":1,"built":%q,"kinds":[{"id":"boss","name":{"en":"Boss Carry"},"services":[{"id":"pack-boss","name":%q}]}]}`, built.Format(time.RFC3339), name))
+		return files
+	}
+	has := func() bool { _, ok := publiccarry.LoadServices().Offer("pack-boss"); return ok }
+	s := &Store{craftBuiltIn: newCraft}
+	for _, c := range []struct {
+		later time.Duration
+		want  bool
+	}{{time.Hour, true}, {-time.Hour, false}} {
+		p, err := Parse(packOf(t, pack(publiccarry.ServicesBuilt().Add(c.later), "The Pack Boss"), nil), "dev")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.use(p); has() != c.want || s.Status().Craft {
+			t.Errorf("list %v later: in use %v, craft %v", c.later, has(), s.Status().Craft)
+		}
+	}
+	if _, err := Parse(packOf(t, pack(publiccarry.ServicesBuilt().Add(time.Hour), "Boss\n/exit"), nil), "dev"); err == nil {
+		t.Error("a name of two chat lines was accepted")
+	}
+	dir := t.TempDir()
+	for name, data := range pack(publiccarry.ServicesBuilt().Add(-time.Hour), "The Folder's Boss") {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UseDir(dir); err != nil || !has() {
+		t.Errorf("a folder's list, whatever its time: %v, in use %v", err, has())
 	}
 }
 

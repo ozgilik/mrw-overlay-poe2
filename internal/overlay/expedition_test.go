@@ -133,6 +133,50 @@ func TestMergeRunePanelsKeepsTheBetterRead(t *testing.T) {
 	}
 }
 
+// A box that came out far too tall keeps to its own row: the row under it,
+// which only the other read has, is not taken for the same one.
+func TestMergeRunePanelsKeepsTheRowUnderATallBox(t *testing.T) {
+	a := []RuneRow{{Name: "Thaumaturgic Flux", Count: 1, CountRead: true, Y: 250, H: 190}}
+	b := []RuneRow{
+		{Name: "Thaumaturgic Flux", Count: 1, CountRead: true, Y: 322, H: 45},
+		{Name: "Warding Rune of Courage", Count: 1, CountRead: true, Y: 420, H: 45},
+	}
+	got := rowSummary(mergeRunePanels(a, b))
+	want := []string{"Thaumaturgic Flux", "Warding Rune of Courage"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// A second read that reaches over the rows above and below gives a row only
+// its own line: "Uncut Support Gem" does not become the orb over it.
+func TestOwnLinesLeaveTheNeighboursOut(t *testing.T) {
+	rows := []RuneRow{
+		{Name: "Greater Orb of Augmentation", Count: 1, CountRead: true, Y: 274, H: 39},
+		{Text: "Uncut Support Gem", Count: 1, Y: 366, H: 36},
+		{Text: "Uncut Skill Gem", Count: 1, Y: 458, H: 30},
+	}
+	// Read from 180 px down: the rows above and below came along.
+	lines := []OcrLine{
+		{Text: "lx Greater Orb of Augmentation", Y: 95, H: 39},
+		{Text: "Uncut Support Gem", Y: 187, H: 36},
+		{Text: "Uncut Skill Gem", Y: 279, H: 30},
+	}
+	own := ownLines(lines, 180, 1, rows)
+	if len(own) != 1 || own[0].Text != "Uncut Support Gem" {
+		t.Fatalf("got %+v", own)
+	}
+	row := rows[1]
+	recountFrom(&row, own, nameKeys([]string{"Greater Orb of Augmentation", "Orb of Augmentation"}))
+	if row.Name != "" {
+		t.Fatalf("named %q", row.Name)
+	}
+	// A line far from a lone row is not its own either (a row no read found).
+	if own := ownLines(lines[:1], 180, 0, rows[2:]); len(own) != 0 {
+		t.Fatalf("got %+v", own)
+	}
+}
+
 // A row garbled as it was read (a line of dialogue over "1x Ward Rune")
 // takes its name from the second read of its text.
 func TestRecountNamesAGarbledRow(t *testing.T) {

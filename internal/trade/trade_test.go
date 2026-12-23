@@ -172,6 +172,45 @@ func TestFetchListingReadsRollRanges(t *testing.T) {
 	}
 }
 
+// A line that does not roll can come with empty bounds (the enchant of a
+// corrupted Headhunter, a real listing, 2026-12-21); that used to fail the
+// whole page of listings.
+func TestFetchListingAcceptsEmptyRollRange(t *testing.T) {
+	raw := []byte(`{"result":[{"id":"belt","listing":{"price":{"amount":345,"currency":"divine"}},"item":{"name":"Headhunter","typeLine":"Heavy Belt",
+		"enchantMods":[{"description":"When stealing [MonsterLivingCrystals1|Volatile Crystals], instead gain a random [AbyssalModifiers|Abyss Modifier] for 20 seconds","domain":"enchant","hash":"stat.enchant.stat_3139889462","mods":[{"magnitudes":[{"min":"","max":""}]}]}],
+		"explicitMods":[
+			{"description":"+50 to maximum Life","mods":[{"magnitudes":[{"min":"40","max":"60"}]}]},
+			{"description":"+12 to [Dexterity|Dexterity]","mods":[{"magnitudes":[{"min":10,"max":20}]}]},
+			{"description":"+30 to [Spirit]","mods":[{"name":"A","magnitudes":[{"min":"","max":""}]},{"name":"B","magnitudes":[{"min":"10","max":"20"}]}]}]}}]}`)
+	var response evaluatedFetchResponse
+	if err := json.Unmarshal(raw, &response); err != nil {
+		t.Fatal(err)
+	}
+	rows := evaluatedListings(response, "")
+	if len(rows) != 1 {
+		t.Fatalf("listings = %d", len(rows))
+	}
+	ranged := map[string]string{}
+	for _, mod := range rows[0].Item.Mods {
+		ranged[mod.Description] = mod.Ranged
+		if len(mod.Parts) != 0 {
+			t.Errorf("%q: parts %+v", mod.Description, mod.Parts)
+		}
+	}
+	want := map[string]string{
+		"When stealing Volatile Crystals, instead gain a random Abyss Modifier for 20 seconds": "",
+		"+50 to maximum Life": "+50(40–60) to maximum Life",
+		"+12 to Dexterity":    "+12(10–20) to Dexterity",
+		"+30 to Spirit":       "",
+	}
+	for description, w := range want {
+		got, ok := ranged[description]
+		if !ok || got != w {
+			t.Errorf("%q: ranged %q (found %v), want %q", description, got, ok, w)
+		}
+	}
+}
+
 // What an item needs to be equipped comes in "requirements": by name on the
 // English site, by the kind's number under another language's names. A 1
 // after the value marks a requirement the item's modifiers have changed.

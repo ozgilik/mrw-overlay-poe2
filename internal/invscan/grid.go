@@ -50,6 +50,16 @@ func GoldRect(g Grid) image.Rectangle {
 	return image.Rect(int(g.X), int(bottom+0.15*g.Cell), int(g.X+5*g.Cell), int(bottom+0.95*g.Cell))
 }
 
+// GoldParts are the coins and the figure in box, a GoldRect: the coins stand
+// at the left, the figure ends short of the frame at the right.
+func GoldParts(box image.Rectangle) (coins, figure image.Rectangle) {
+	cell := float64(box.Dx()) / 5
+	part := func(x0, y0, x1, y1 float64) image.Rectangle {
+		return image.Rect(int(x0*cell), int(y0*cell), int(x1*cell), int(y1*cell)).Add(box.Min)
+	}
+	return part(0.1, 0.18, 0.52, 0.62), part(0.56, 0.08, 1.96, 0.72)
+}
+
 // ExpPoint is a point on the experience bar in a game client area of w×h
 // pixels: the bar lies along the bottom edge, around the middle.
 func ExpPoint(w, h int) image.Point {

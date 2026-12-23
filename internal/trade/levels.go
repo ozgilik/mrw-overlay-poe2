@@ -10,8 +10,9 @@ import (
 // MinScanLevel is the lowest required level of a base the exceptional scan
 // prices. Exceptional items that are worth something are endgame bases; the
 // low ones took most of the searches and next to none of the value. Game
-// version 1.0 lowered many endgame bases from 65 to 61.
-const MinScanLevel = 61
+// version 1.0 lowered many endgame bases from 65 to 61; the few just below,
+// at 58 and 59, include some that sell for Chaos Orbs.
+const MinScanLevel = 58
 
 // base_levels.json is written by build/craft/build_data.py next to the craft
 // data, from the same RePoE base list.
@@ -61,9 +62,19 @@ type Exceptions struct {
 
 // lowValuable are low-level bases whose exceptional copies sell although
 // NeverSink lists them as neither: a Jade Tiara with two rune sockets
-// trades for a few Chaos Orbs.
+// trades for a few Chaos Orbs, a Roaring Staff with three for one or two, and
+// the others for two or more in Forbidden Rites.
 var lowValuable = map[string]bool{
-	"Jade Tiara": true,
+	"Baroque Gloves":    true,
+	"Branched Spear":    true,
+	"Chieftain Cuirass": true,
+	"Elegant Slippers":  true,
+	"Jade Tiara":        true,
+	"Layered Vest":      true,
+	"Roaring Staff":     true,
+	"Sandsworn Tiara":   true,
+	"Seaglass Spear":    true,
+	"Solemn Maul":       true,
 }
 
 func (e Exceptions) has(base string) bool {

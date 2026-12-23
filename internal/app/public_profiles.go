@@ -155,7 +155,13 @@ func (s *AppService) FollowProfile(id string) (filter.Config, error) {
 	} else {
 		_ = s.eng.SetFollowCounted(id)
 	}
-	return s.SwitchProfile(name)
+	cfg, err := s.SwitchProfile(name)
+	if s.app != nil {
+		// Followed from another window (a shared farm's filter), the settings
+		// still have to list it.
+		s.app.Event.Emit("profiles", s.eng.Profiles())
+	}
+	return cfg, err
 }
 
 // ReportProfile flags a published profile for moderation.

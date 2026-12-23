@@ -59,15 +59,19 @@ export interface Equipped {
 }
 
 /**
- * GearSlot is an equipment slot: the item in it, or empty (Name "").
+ * GearSlot is an equipment slot: the item in it, or empty (Name "", no
+ * Item). Slot is PoB's label for it, Key its own name for the slot ("Ring 1",
+ * "Weapon 2 Swap").
  */
 export interface GearSlot {
     "slot": string;
+    "key"?: string;
     "name"?: string;
     "rarity"?: string;
     "weaponSet"?: number;
     "activeSet"?: boolean;
     "inactive"?: boolean;
+    "item"?: ItemInfo | null;
 }
 
 /**
@@ -99,10 +103,12 @@ export interface ItemInfo {
     "base"?: string;
     "rarity"?: string;
     "type"?: string;
+    "subType"?: string;
     "quality"?: number;
     "corrupted"?: boolean;
     "lines": ItemLine[] | null;
     "req": Requirement;
+    "props"?: ItemProp[] | null;
 }
 
 /**
@@ -116,6 +122,16 @@ export interface ItemLine {
     "crafted"?: boolean;
     "fractured"?: boolean;
     "desecrated"?: boolean;
+}
+
+/**
+ * ItemProp is a number of the item itself: a defence, a weapon's damage a
+ * second. Fmt is as on a Stat, with a % where the value is one.
+ */
+export interface ItemProp {
+    "label": string;
+    "value": number;
+    "fmt": string;
 }
 
 /**
