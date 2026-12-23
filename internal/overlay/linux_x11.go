@@ -3,8 +3,9 @@
 package overlay
 
 /*
-#cgo pkg-config: x11 xext xtst xfixes gtk+-3.0 gdk-3.0
+#cgo pkg-config: x11 xext xtst xfixes xrandr gtk+-3.0 gdk-3.0
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -13,6 +14,7 @@ package overlay
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/shape.h>
 #include <X11/extensions/Xfixes.h>
+#include <X11/extensions/Xrandr.h>
 #include <gtk/gtk.h>
 #include <gdk/gdkx.h>
 
@@ -110,6 +112,34 @@ static void mrw_gdk_set_click_through(void *widget, int on) {
     cairo_region_t *region = on ? cairo_region_create() : NULL;
     gdk_window_input_shape_combine_region(gw, region, 0, 0);
     if (region) cairo_region_destroy(region);
+}
+
+typedef struct {
+    char name[64];
+    int x, y, w, h;
+} MrwXMon;
+
+static int mrw_monitors(Display *d, MrwXMon *out, int max) {
+    int n = 0;
+    XRRMonitorInfo *mons = XRRGetMonitors(d, DefaultRootWindow(d), True, &n);
+    if (!mons) return 0;
+    int count = 0;
+    for (int i = 0; i < n && count < max; i++) {
+        out[count].x = mons[i].x;
+        out[count].y = mons[i].y;
+        out[count].w = mons[i].width;
+        out[count].h = mons[i].height;
+        char *name = XGetAtomName(d, mons[i].name);
+        if (name) {
+            snprintf(out[count].name, sizeof(out[count].name), "%s", name);
+            XFree(name);
+        } else {
+            out[count].name[0] = 0;
+        }
+        count++;
+    }
+    XRRFreeMonitors(mons);
+    return count;
 }
 
 static unsigned long mrw_active_window(Display *d) {
@@ -503,6 +533,34 @@ func gdkSetClickThrough(widget uintptr, on bool) {
 		v = 1
 	}
 	C.mrw_gdk_set_click_through(unsafe.Pointer(widget), v)
+}
+
+type xMonitor struct {
+	name string
+	rect image.Rectangle
+}
+
+// x11Monitors lists XWayland's outputs and their root coordinates.
+func x11Monitors() []xMonitor {
+	var out []xMonitor
+	withX(func(d *C.Display) bool {
+		const max = 16
+		ptr := C.calloc(C.size_t(max), C.size_t(C.sizeof_MrwXMon))
+		if ptr == nil {
+			return false
+		}
+		defer C.free(ptr)
+		n := int(C.mrw_monitors(d, (*C.MrwXMon)(ptr), max))
+		slice := unsafe.Slice((*C.MrwXMon)(ptr), n)
+		for _, m := range slice {
+			out = append(out, xMonitor{
+				name: C.GoString(&m.name[0]),
+				rect: image.Rect(int(m.x), int(m.y), int(m.x+m.w), int(m.y+m.h)),
+			})
+		}
+		return true
+	})
+	return out
 }
 
 func xActiveWindow() uintptr {

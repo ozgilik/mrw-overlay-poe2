@@ -120,6 +120,12 @@ func windowFocused(w application.Window) bool {
 // focusOverlayWindow brings the price check window to the front and puts the
 // pointer onto it, so Hyprland's focus-follows-mouse and the keyboard focus
 // both land on the overlay.
+// waitShortcutReleased waits until the global shortcut's keys are up so its
+// X11 grab no longer swallows the synthesized copy keys.
+func waitShortcutReleased(hotkey string) {
+	overlay.WaitShortcutReleased(hotkey)
+}
+
 func focusOverlayWindow(w application.Window) {
 	if w == nil {
 		return

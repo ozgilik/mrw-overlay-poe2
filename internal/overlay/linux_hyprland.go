@@ -16,19 +16,19 @@ import (
 )
 
 type hyprClient struct {
-	Address   string `json:"address"`
-	Mapped    bool   `json:"mapped"`
-	Hidden    bool   `json:"hidden"`
-	Visible   bool   `json:"visible"`
-	XWayland  bool   `json:"xwayland"`
-	Class     string `json:"class"`
-	Title     string `json:"title"`
-	Pid       int    `json:"pid"`
-	At        [2]int `json:"at"`
-	Size      [2]int `json:"size"`
-	Fullscreen int   `json:"fullscreen"`
-	Pinned    bool   `json:"pinned"`
-	Workspace struct {
+	Address    string `json:"address"`
+	Mapped     bool   `json:"mapped"`
+	Hidden     bool   `json:"hidden"`
+	Visible    bool   `json:"visible"`
+	XWayland   bool   `json:"xwayland"`
+	Class      string `json:"class"`
+	Title      string `json:"title"`
+	Pid        int    `json:"pid"`
+	At         [2]int `json:"at"`
+	Size       [2]int `json:"size"`
+	Fullscreen int    `json:"fullscreen"`
+	Pinned     bool   `json:"pinned"`
+	Workspace  struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
 	} `json:"workspace"`
@@ -217,6 +217,37 @@ func hyprMoveCursor(x, y int) bool {
 		return false
 	}
 	return strings.HasPrefix(strings.TrimSpace(string(reply)), "ok")
+}
+
+type hyprMonitor struct {
+	name   string
+	x      int
+	y      int
+	width  int
+	height int
+}
+
+// hyprMonitorList reads Hyprland's monitor layout in logical Wayland pixels.
+func hyprMonitorList() []hyprMonitor {
+	data, err := hyprRequest("j/monitors")
+	if err != nil {
+		return nil
+	}
+	var mons []struct {
+		Name   string `json:"name"`
+		X      int    `json:"x"`
+		Y      int    `json:"y"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+	}
+	if err := json.Unmarshal(data, &mons); err != nil {
+		return nil
+	}
+	out := make([]hyprMonitor, 0, len(mons))
+	for _, m := range mons {
+		out = append(out, hyprMonitor{name: m.Name, x: m.X, y: m.Y, width: m.Width, height: m.Height})
+	}
+	return out
 }
 
 // parseCursorPos parses the "x, y" reply of hyprctl cursorpos.

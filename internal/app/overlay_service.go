@@ -515,14 +515,24 @@ func (s *AppService) OpenTradePage(rawURL string) error {
 	return s.app.Browser.OpenURL(rawURL)
 }
 
-func (s *AppService) captureOverlay() { s.captureItem("") }
+func (s *AppService) captureOverlay() {
+	s.overlayMu.RLock()
+	hotkey := s.overlaySettings.Hotkey
+	s.overlayMu.RUnlock()
+	s.captureItem("", hotkey)
+}
 
 // captureHide reads the item like the price check, for the hide window.
-func (s *AppService) captureHide() { s.captureItem("hide") }
+func (s *AppService) captureHide() {
+	s.overlayMu.RLock()
+	hotkey := s.overlaySettings.HideHotkey
+	s.overlayMu.RUnlock()
+	s.captureItem("hide", hotkey)
+}
 
 // captureItem copies the item under the cursor from the game and shows it
 // in the compact window, priced (mode "") or to hide (mode "hide").
-func (s *AppService) captureItem(mode string) {
+func (s *AppService) captureItem(mode, hotkey string) {
 	s.overlayMu.RLock()
 	enabled := s.overlaySettings.Enabled
 	s.overlayMu.RUnlock()
@@ -537,6 +547,9 @@ func (s *AppService) captureItem(mode string) {
 	// The shortcut is global, so it also fires while our own window has focus;
 	// the copy keys go to the focused window and must reach the game instead.
 	switched, inFront := overlay.FocusGame()
+	// Let the shortcut keys go first: their passive X11 grab would swallow
+	// the copy keys, and the game ignores a copy made while Alt is still down.
+	waitShortcutReleased(hotkey)
 	before := overlay.ClipboardSequence()
 	raw, withTiers := "", false
 	if !switched && overlay.CopyUnderAlt() {

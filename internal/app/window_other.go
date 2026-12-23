@@ -20,6 +20,9 @@ func windowFocused(w application.Window) bool {
 	return w != nil && w.IsFocused()
 }
 
+// waitShortcutReleased is a no-op away from Linux.
+func waitShortcutReleased(string) {}
+
 // focusOverlayWindow focuses the price check window.
 func focusOverlayWindow(w application.Window) {
 	if w != nil {

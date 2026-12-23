@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -87,6 +88,74 @@ func CopyAdvancedItem() (release func(), err error) {
 	return func() { xFakeKeySymbol("Alt_L", false) }, nil
 }
 
+// WaitShortcutReleased waits until every key of hotkey is up before the copy
+// keys are sent. The global shortcut's X11 passive grab stays active while
+// its keys are held and would route the synthesized Ctrl+C to the grabbing
+// client instead of the game; that happened when Ctrl came up before D. If a
+// key is still held after the wait, it is released here to end the grab.
+func WaitShortcutReleased(hotkey string) {
+	names := shortcutKeyNames(hotkey)
+	if len(names) == 0 {
+		return
+	}
+	deadline := time.Now().Add(altRelease + 250*time.Millisecond)
+	for time.Now().Before(deadline) {
+		down := false
+		for _, n := range names {
+			if xKeyDownSymbol(n) {
+				down = true
+				break
+			}
+		}
+		if !down {
+			return
+		}
+		time.Sleep(4 * time.Millisecond)
+	}
+	for _, n := range names {
+		if xKeyDownSymbol(n) {
+			xFakeKeySymbol(n, false)
+		}
+	}
+	time.Sleep(altGone)
+}
+
+func shortcutKeyNames(hotkey string) []string {
+	parts := strings.Split(hotkey, "+")
+	var names []string
+	for _, part := range parts {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		switch strings.ToLower(p) {
+		case "alt":
+			names = append(names, "Alt_L", "Alt_R")
+		case "ctrl", "control":
+			names = append(names, "Control_L", "Control_R")
+		case "shift":
+			names = append(names, "Shift_L", "Shift_R")
+		case "super", "meta", "win":
+			names = append(names, "Super_L", "Super_R")
+		case "space":
+			names = append(names, "space")
+		case "enter", "return":
+			names = append(names, "Return")
+		case "esc", "escape":
+			names = append(names, "Escape")
+		case "tab":
+			names = append(names, "Tab")
+		default:
+			if len(p) == 1 {
+				names = append(names, strings.ToLower(p))
+			} else {
+				names = append(names, p)
+			}
+		}
+	}
+	return names
+}
+
 func pressCopy() {
 	xFakeKeySymbol("Control_L", true)
 	xFakeKeySymbol("c", true)
@@ -121,11 +190,12 @@ func PasteChatLine() {
 	xFakeKeySymbol("Return", false)
 }
 
-// CursorPosition returns the pointer's place on the screen. Under Hyprland
-// the compositor's own position is used: XQueryPointer on XWayland can differ
-// from where the real cursor is.
+// CursorPosition returns the pointer's place on the screen in X11
+// coordinates, the same space as WindowRect and GameClient. Under Hyprland
+// the compositor reports logical Wayland coordinates, translated here.
 func CursorPosition() (int, int, bool) {
 	if x, y, ok := hyprCursorPos(); ok {
+		x, y = waylandToX11Point(x, y)
 		return x, y, true
 	}
 	x, y, _, ok := xPointer()
@@ -146,11 +216,12 @@ func MouseButtonDown() bool {
 	return xButtonDown(1) || xButtonDown(2) || xButtonDown(3)
 }
 
-// MoveCursor puts the mouse pointer at screen pixel (x, y). Under Hyprland
-// XTest motion does not move the compositor's real pointer, so the request
-// goes through Hyprland; XTest is the fallback elsewhere.
+// MoveCursor puts the mouse pointer at X11 screen pixel (x, y) (the space of
+// WindowRect and GameClient). Under Hyprland the request is translated to
+// logical Wayland coordinates; XTest motion is the fallback elsewhere.
 func MoveCursor(x, y int) bool {
-	if hyprMoveCursor(x, y) {
+	wx, wy := x11ToWaylandPoint(x, y)
+	if hyprMoveCursor(wx, wy) {
 		return true
 	}
 	return xMovePointer(x, y)
@@ -165,8 +236,11 @@ func captureScreen(area image.Rectangle) ([]byte, error) {
 	if area.Empty() {
 		return nil, errors.New("empty area")
 	}
-	geom := strconv.Itoa(area.Min.X) + "," + strconv.Itoa(area.Min.Y) + " " +
-		strconv.Itoa(area.Dx()) + "x" + strconv.Itoa(area.Dy())
+	// Callers pass X11 rectangles; grim works in Hyprland's logical output
+	// coordinates, which differ when the monitors are stacked.
+	grimArea := x11ToWaylandRect(area)
+	geom := strconv.Itoa(grimArea.Min.X) + "," + strconv.Itoa(grimArea.Min.Y) + " " +
+		strconv.Itoa(grimArea.Dx()) + "x" + strconv.Itoa(grimArea.Dy())
 	cmd := exec.Command("grim", "-g", geom, "-t", "png", "-")
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out

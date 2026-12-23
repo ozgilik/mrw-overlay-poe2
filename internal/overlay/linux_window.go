@@ -255,9 +255,8 @@ func placementBounds(xid uintptr) image.Rectangle {
 		// Use the monitor the window is on when Hyprland tells us; otherwise
 		// the whole X screen.
 		if x, y, w, h, _, ok := xGeometry(xid); ok && w > 0 && h > 0 {
-			cx, cy := x+w/2, y+h/2
-			if mon, ok := hyprMonitorAt(cx, cy); ok {
-				return image.Rect(mon[0], mon[1], mon[0]+mon[2], mon[1]+mon[3])
+			if mon, ok := x11MonitorAt(x+w/2, y+h/2); ok {
+				return mon
 			}
 		}
 		return r
